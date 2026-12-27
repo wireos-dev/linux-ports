@@ -100,6 +100,20 @@ a port; read it first.
   them after a change to a `Containerfile`, `base/`,
   `scripts/lib/image.sh`, or `scripts/rootfs.sh`.
 
+## Where decisions are recorded
+
+- A decision that concerns one port alone is recorded in that port's
+  `ports/NAME/decisions.md`, numbered and dated, each with the
+  decision, the alternatives, and the reasons, as WireOS's
+  `docs/design-decisions.md` records them, and linked from the port's
+  README.
+- A decision about every port or about this repository is a rule here,
+  or is in [docs/images.md](docs/images.md) when it is about the
+  images.
+- A decision about the system is in WireOS's
+  [docs/design-decisions.md](https://github.com/wireos-dev/wireos/blob/main/docs/design-decisions.md),
+  and one about the protocol in ViewWire's.
+
 ## Rules
 
 - Never commit upstream source. A port holds patches and the files it
@@ -114,10 +128,13 @@ a port; read it first.
   `commit` and `sha256`.
 - The network is used for two things only: the source, by `fetch`,
   `new`, and `rebase`; and Debian's packages, by `image`. `all` does
-  both where they are not done. A build image may download a tool
-  that Debian does not have, pinned by its SHA-256 in the
-  `Containerfile` and verified there: ghostty's Zig and Zig packages,
-  which is proposed in WireOS's `docs/ports.md` and not yet decided.
+  both where they are not done. A port's image may also download what
+  Debian does not have, such as ghostty's Zig and its Zig packages,
+  on three conditions: each download is one file, pinned
+  by its SHA-256 in the `Containerfile`; it is verified before it is
+  unpacked; and nothing of upstream runs while the network is on, so
+  that no build file of upstream is read and no fetch of a package
+  manager is used ([docs/images.md](docs/images.md#what-uses-the-network)).
   `scripts/check.sh` never uses it, unless it is given `--images`. A build recipe does not use it either:
   it runs under `podman run --network=none`, and writes only to its
   build directory and to `OUT`. Keep `--network=none` on every

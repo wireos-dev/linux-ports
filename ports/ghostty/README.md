@@ -31,7 +31,7 @@ The port has no patch: Ghostty's source is built as it is, at the tag
 The upstream is `https://github.com/ghostty-org/ghostty.git`, under the
 MIT license. The files of `files/` are under the MIT license too.
 
-## Zig, and what Zig fetches
+## What is downloaded
 
 libghostty-vt is written in Zig, and its build fetches Zig packages.
 Neither is in Debian 13 at the versions Ghostty needs, so the build
@@ -47,9 +47,11 @@ The recipe then runs under `--network=none` as every recipe does: `zig
 build --system /opt/libghostty-vt-deps` takes the packages from the
 directory and fetches nothing, with a Zig cache that is empty at
 first, as Ghostty's `PACKAGING-LIBGHOSTTY.md` asks of a package build.
-The source is read-only to it. This is the first port whose build image
-downloads anything but Debian's packages; see the proposal in
-[WireOS's docs/ports.md](https://github.com/wireos-dev/wireos/blob/main/docs/ports.md).
+The source is read-only to it. Each download is one file, pinned by its
+SHA-256 and verified before it is unpacked, and nothing of upstream
+runs while the network is on, as
+[the rule of linux-ports](../../docs/images.md#what-uses-the-network)
+asks.
 
 A build from nothing takes about six minutes on a machine of 4 cores:
 a minute for the build image, five for libghostty-vt, and seconds for

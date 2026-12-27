@@ -64,10 +64,33 @@ recipes; `image --force` builds all three without the cache.
 | Step | Network |
 |---|---|
 | `fetch`, `new`, `rebase` | The upstream's git repository |
-| `image` | The registry, for Debian's image, once; `snapshot.debian.org`, for packages; and what a port's build stage downloads, pinned by SHA-256: ghostty's Zig and Zig packages |
+| `image` | The registry, for Debian's image, once; `snapshot.debian.org`, for packages; and what a port's build stage downloads, pinned by SHA-256: ghostty's Zig and its Zig packages |
 | `build`: the recipe, in the build image | None: `podman run --network=none` |
 | `build`: the export | None: every container is created with `--network=none` |
 | Starting the app | None: the sandbox has no network |
+
+**A download in an image's build** is allowed for what Debian does not
+have at the version a port needs, on three conditions, which are a rule
+of this repository:
+
+1. **It is one file**, an archive or a binary, named by a URL in the
+   `Containerfile`: not a repository, a script that fetches, or a
+   package manager's fetch, which would bring files no hash names.
+2. **It is pinned by its SHA-256** in the `Containerfile`, beside its
+   URL, and **verified before it is unpacked**: `sha256sum --check`
+   runs on the file as it was downloaded, and the build stops if it
+   fails. Where upstream signs its releases, the signature is verified
+   by hand when the hash is written down, and the `Containerfile` says
+   so.
+3. **Nothing of upstream runs while the network is on.** The download
+   is unpacked as data, with `--no-same-owner`, and the port's source
+   is not in the image: a build file of upstream, such as Zig's
+   `build.zig`, is read only by the recipe, under `--network=none`.
+
+Moving to another version is a new URL and a new hash, written by hand
+in the same commit. ghostty's
+[README](../ports/ghostty/README.md#what-is-downloaded) lists what it
+downloads, and from where.
 
 The recipe runs with the source and the port's directory mounted
 read-only, the build directory and the install directory writable, the

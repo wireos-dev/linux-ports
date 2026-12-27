@@ -142,9 +142,9 @@ scripts/port.sh patch st     # branch "port"：先 patches/，再 files/
 
 只有兩個步驟使用網路：抓取原始碼，也就是這裡的 `fetch`，以及下文的
 `rebase` 和 `new`，它們也會抓取 commit；以及建置 image，也就是 `image`，
-它會下載 Debian 的套件；若某個 port 的 build image 需要 Debian 沒有的工具，
-也會下載那個工具，並以 `Containerfile` 中的 SHA-256 固定：ghostty 就是這樣
-下載 Zig 和 libghostty-vt 的 Zig 套件。伺服器允許以 hash 取得 commit 時，`fetch` 只抓取
+它會下載 Debian 的套件；若某個 port 需要 Debian 沒有的東西，
+也會下載它：每次下載是一個檔案，以 `Containerfile` 中的 SHA-256 固定，
+並在解開之前驗證：ghostty 就是這樣下載 Zig 和 libghostty-vt 的 Zig 套件。伺服器允許以 hash 取得 commit 時，`fetch` 只抓取
 那一個 commit，否則抓取所有 branch 和 tag；它會驗證拿到的確實是那個
 commit，而且 SHA-256 與 `port.toml` 中的相同，只要有一項不成立，就不會留下
 `source/`。

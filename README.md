@@ -154,9 +154,10 @@ scripts/port.sh patch st     # the branch "port": patches/, then files/
 Two steps use the network, and no other: fetching the source, which is
 `fetch` here, and `rebase` and `new` below, which fetch a commit too;
 and building the images, which is `image`, and downloads Debian's
-packages, and, for a port whose build image needs a tool Debian does
-not have, that tool, pinned by its SHA-256 in the `Containerfile`:
-ghostty downloads Zig and the Zig packages of libghostty-vt so. `fetch` fetches the one
+packages, and, for a port that needs what Debian does not have, that,
+one file pinned by its SHA-256 in the `Containerfile` and verified
+before it is unpacked: ghostty downloads Zig and the Zig packages of
+libghostty-vt so. `fetch` fetches the one
 commit where the server gives a commit by its hash, and every branch
 and tag where it does not; it verifies that it has exactly that commit
 and that the SHA-256 is the one in `port.toml`, and leaves no `source/`
