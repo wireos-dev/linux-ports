@@ -1,0 +1,218 @@
+#!/bin/bash
+# Works on one port: fetches its upstream source, applies its patches,
+# saves what was changed back into the port, and builds it.
+#
+#   scripts/port.sh SUBCOMMAND [--force] [ARGUMENT...]
+#
+# Each subcommand is in a file of scripts/lib, with its usage in the
+# lines there that start with "#:"; run this script with no argument to
+# see them all.
+#
+# A port is the directory NAME of this repository, or of PORTS_DIR. Its
+# upstream source is never there: it is in the work directory,
+# PORTS_WORK_DIR/NAME, or else work/NAME in this repository.
+#
+#   source/   the upstream source, a git repository, with the port's
+#             patches and files on the branch "port"
+#   build/    what the port's build recipe keeps between builds
+#
+# The source is not trusted. Nothing from it is run by any subcommand
+# but build and all, which run the port's own recipe. Git is run without
+# the user's configuration and without hooks, except to fetch, so that
+# what is made does not depend on the machine.
+set -euo pipefail
+
+export LC_ALL=C
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY \
+    GIT_COMMON_DIR GIT_NAMESPACE GIT_ALTERNATE_OBJECT_DIRECTORIES
+
+scripts=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+ports_dir=$(cd "${PORTS_DIR:-$scripts/..}" && pwd)
+work_dir=${PORTS_WORK_DIR:-$ports_dir/work}
+case "$work_dir" in
+    /*) ;;
+    *) work_dir=$PWD/$work_dir ;;
+esac
+
+# Who commits what the scripts commit in source/, so that the commits
+# are the same on every machine.
+identity_name="linux-ports"
+identity_email="linux-ports@wireos.invalid"
+
+die() {
+    echo "port.sh: $*" >&2
+    exit 1
+}
+
+usage() {
+    echo "usage: scripts/port.sh SUBCOMMAND [--force] [ARGUMENT...]" >&2
+    sed -n 's/^#: \{0,1\}/  /p' "$scripts"/lib/*.sh >&2
+    exit 2
+}
+
+# Directories to remove when the script exits, however it does.
+cleanup_dirs=()
+cleanup() {
+    for dir in "${cleanup_dirs[@]}"; do
+        rm -rf "$dir"
+    done
+}
+trap cleanup EXIT
+
+# Git without the user's and the system's configuration, without hooks,
+# and without the transport that runs a command. It never looks for a
+# repository above the work directory, which may be inside another
+# repository's checkout.
+g() {
+    GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_TERMINAL_PROMPT=0 \
+        GIT_CEILING_DIRECTORIES="$work_dir" \
+        git -c core.hooksPath=/dev/null -c protocol.ext.allow=never \
+        -c core.fsmonitor=false -c advice.detachedHead=false \
+        -c init.defaultBranch=port -c gc.auto=0 "$@"
+}
+
+# The same in the source of the port that load_port or use_name chose.
+sg() {
+    g -C "$source" "$@"
+}
+
+# The same, committing as the fixed identity.
+g_as_ports() {
+    GIT_COMMITTER_NAME=$identity_name GIT_COMMITTER_EMAIL=$identity_email \
+        GIT_AUTHOR_NAME=$identity_name GIT_AUTHOR_EMAIL=$identity_email g "$@"
+}
+
+# Stops unless $1 can name a port: a name is one path component that
+# cannot be mistaken for an option or for a directory of this repository.
+check_name() {
+    local pattern='^[a-z0-9][a-z0-9+._-]*$'
+    if ! [[ $1 =~ $pattern ]]; then
+        die "invalid port name '$1': a name is lower-case letters, digits, and + . _ -, and starts with a letter or a digit"
+    fi
+    case "$1" in
+        scripts | docs | tests | work) die "'$1' cannot name a port: this repository has a directory of that name" ;;
+    esac
+}
+
+check_commit() {
+    local pattern='^[0-9a-f]{40}$'
+    [[ $1 =~ $pattern ]] || die "'$1' is not a full commit hash of 40 hexadecimal digits"
+}
+
+# Only transports that run nothing on this machine, and no option.
+check_upstream() {
+    local pattern='^(https://|git://|ssh://|file:///|/)[^[:space:][:cntrl:]]+$'
+    [[ $1 =~ $pattern ]] || die "upstream '$1' is not an https, git, ssh, or file URL or an absolute path"
+}
+
+# Sets the paths of port $1 in the work directory, which need not exist.
+use_name() {
+    check_name "$1"
+    name=$1
+    port_dir=$ports_dir/$name
+    port_work=$work_dir/$name
+    source=$port_work/source
+    if [ -L "$port_work" ] || [ -L "$source" ] || [ -L "$source/.git" ]; then
+        die "$port_work, or its source, is a symbolic link"
+    fi
+}
+
+# Reads port.toml of port $1 into port_name, port_upstream, port_commit,
+# port_sha256, port_license, and port_summary. The file is a subset of
+# TOML that any TOML parser reads the same way: comments, blank lines,
+# and lines of the form key = "value" with no escapes, each of the six
+# keys once.
+load_port() {
+    use_name "$1"
+    local file=$port_dir/port.toml
+    if [ -L "$port_dir" ] || [ ! -f "$file" ] || [ -L "$file" ]; then
+        die "there is no port '$name': $file is not a file"
+    fi
+    local line key value number=0 seen=" "
+    local pattern='^([a-z][a-z0-9_]*) = "([^"\\]*)"$'
+    port_name="" port_upstream="" port_commit="" port_sha256="" port_license="" port_summary=""
+    while IFS= read -r line || [ -n "$line" ]; do
+        number=$((number + 1))
+        case "$line" in
+            "" | "#"*) continue ;;
+        esac
+        if ! [[ $line =~ $pattern ]]; then
+            die "$file:$number: expected a line of the form key = \"value\", without escapes"
+        fi
+        key=${BASH_REMATCH[1]}
+        value=${BASH_REMATCH[2]}
+        if [[ $value =~ [[:cntrl:]] ]]; then
+            die "$file:$number: control character in the value of $key"
+        fi
+        case "$key" in
+            name | upstream | commit | sha256 | license | summary) ;;
+            *) die "$file:$number: unknown key '$key'" ;;
+        esac
+        case "$seen" in
+            *" $key "*) die "$file:$number: '$key' is given twice" ;;
+        esac
+        seen="$seen$key "
+        printf -v "port_$key" %s "$value"
+    done < "$file"
+    for key in name upstream commit sha256 license summary; do
+        case "$seen" in
+            *" $key "*) ;;
+            *) die "$file: '$key' is missing" ;;
+        esac
+    done
+    [ "$port_name" = "$name" ] || die "$file: name is '$port_name', but the directory is '$name'"
+    check_upstream "$port_upstream"
+    check_commit "$port_commit"
+    pattern='^[0-9a-f]{64}$'
+    [[ $port_sha256 =~ $pattern ]] || die "$file: sha256 is not 64 hexadecimal digits"
+    pattern='^[A-Za-z0-9.+() -]+$'
+    [[ $port_license =~ $pattern ]] || die "$file: license is not an SPDX expression"
+    [ -n "$port_summary" ] || die "$file: summary is empty"
+}
+
+# Prints the name of every port, in order.
+port_names() {
+    local file
+    for file in "$ports_dir"/*/port.toml; do
+        [ -f "$file" ] || continue
+        basename "$(dirname "$file")"
+    done
+}
+
+# Whether source/ is a git repository of its own.
+has_source() {
+    [ -d "$source/.git" ]
+}
+
+# Whether source/ has the commit that port.toml names, verified.
+is_fetched() {
+    has_source && [ "$(sg rev-parse -q --verify refs/ports/upstream 2> /dev/null)" = "$port_commit" ]
+}
+
+require_fetched() {
+    is_fetched || die "$name is not fetched at $port_commit: run scripts/port.sh fetch $name"
+}
+
+for lib in "$scripts"/lib/*.sh; do
+    # shellcheck source=/dev/null
+    . "$lib"
+done
+
+# The arguments, with --force taken out wherever it is.
+force=false
+arguments=()
+for argument in "$@"; do
+    # shellcheck disable=SC2034 # The files of scripts/lib use force.
+    case "$argument" in
+        --force) force=true ;;
+        -*) usage ;;
+        *) arguments+=("$argument") ;;
+    esac
+done
+[ ${#arguments[@]} -gt 0 ] || usage
+subcommand=${arguments[0]}
+pattern='^[a-z][a-z0-9]*$'
+if ! [[ $subcommand =~ $pattern ]] || ! declare -F "cmd_$subcommand" > /dev/null; then
+    usage
+fi
+"cmd_$subcommand" "${arguments[@]:1}"
