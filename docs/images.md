@@ -86,12 +86,12 @@ The machine needs no compiler and no header.
 
 | Path | Contents |
 |---|---|
-| `OUT/images/base/` | The base image, exported once. The ports' files are linked to it |
-| `OUT/images/NAME/rootfs/` | The root file system of the app: the runtime image, with what the recipe installed |
-| `OUT/images/NAME/manifest.toml` | What the launcher service needs, and where the files came from |
-| `OUT/images/NAME/packages` | Every Debian package in the image: `NAME TAB VERSION TAB ARCHITECTURE`, in order |
-| `OUT/images/NAME/files` | Every directory, symbolic link, and file: `TYPE TAB MODE TAB WHAT TAB PATH`, where `WHAT` is a file's SHA-256 or a link's target |
-| `OUT/images/NAME/setuid` | The paths that had the setuid or setgid bit, which was taken away |
+| `OUT/images/linux-ports/base/` | The base image, exported once. The ports' files are linked to it |
+| `OUT/images/linux-ports/NAME/rootfs/` | The root file system of the app: the runtime image, with what the recipe installed |
+| `OUT/images/linux-ports/NAME/manifest.toml` | What the launcher service needs, and where the files came from |
+| `OUT/images/linux-ports/NAME/packages` | Every Debian package in the image: `NAME TAB VERSION TAB ARCHITECTURE`, in order |
+| `OUT/images/linux-ports/NAME/files` | Every directory, symbolic link, and file: `TYPE TAB MODE TAB WHAT TAB PATH`, where `WHAT` is a file's SHA-256 or a link's target |
+| `OUT/images/linux-ports/NAME/setuid` | The paths that had the setuid or setgid bit, which was taken away |
 
 Nothing is put in `OUT/bin`. WireOS starts a program of `out/bin` on
 the machine's own `/usr`, which is not where a port runs.
@@ -103,6 +103,7 @@ name = "st"
 program = "/usr/bin/st"
 commit = "fdaadd5b1e1bc900769b3c38031c0a658e5cd4da"
 source_sha256 = "9cf218deffe0e8ee9027c7b1a9a6d91f6d8ee6fe24171733590e98909dcf007f"
+inputs_sha256 = "…"
 uid = "1000"
 gid = "1000"
 home = "/home/app"
@@ -114,7 +115,9 @@ files_sha256 = "…"
 packages_sha256 = "…"
 ```
 
-`program` is from `port.toml`. `uid`, `gid`, and `home` are read from
+`program` is from `port.toml`. `inputs_sha256` is the digest of what
+the image was built from, by which a later build sees that it is up
+to date ([README](../README.md#what-is-up-to-date)). `uid`, `gid`, and `home` are read from
 the passwd entry of `app` in the image. `image` and `base` are the IDs
 of the runtime image and the base image in podman's storage.
 `files_sha256` and `packages_sha256` are the SHA-256 of the two lists:
@@ -249,9 +252,10 @@ compiler.
 ## The contract with the launcher service
 
 This is what the launcher service has to do to start the app of
-`out/images/NAME`. `tests/run-image.sh` does exactly this, and the
+`out/images/linux-ports/NAME`. `tests/run-image.sh` does exactly this, and the
 image tests start `st` with it. The arguments are those of
-`crates/wireos-launcher/src/sandbox.rs` today, with five changes.
+`crates/wireos-launcher/src/sandbox.rs` for an app that is a program
+on the machine, with five changes.
 
 ```sh
 bwrap \
@@ -270,7 +274,7 @@ bwrap \
     --chdir / -- PROGRAM
 ```
 
-`DIR` is `out/images/NAME`, made absolute and resolved, and `UID`,
+`DIR` is `out/images/linux-ports/NAME`, made absolute and resolved, and `UID`,
 `GID`, `HOME`, and `PROGRAM` are `uid`, `gid`, `home`, and `program` of
 `DIR/manifest.toml`. `BYTES` is the launcher service's to choose;
 `tests/run-image.sh` uses 32 MiB.
@@ -314,8 +318,9 @@ what that lets a shell do is in
 5. `--hostname wireos` is new. `--unshare-all` gives the app a UTS
    namespace of its own, and the namespace starts as a copy: without
    this argument `hostname`, `uname -n`, and a shell's prompt show the
-   name of the machine that runs the launcher service. Today's
-   sandbox has this leak; no app showed it before a shell was one.
+   name of the machine that runs the launcher service. The launcher
+   service now passes it for every app; no app showed the leak before
+   a shell was one.
 
 `--remount-ro /` is no longer needed, since `/` is a read-only bind
 mount and not bubblewrap's tmpfs; it does no harm. `/proc` and `/dev`
@@ -332,33 +337,39 @@ exist in the image as empty directories to mount on.
 | A writable `HOME` | `--size BYTES --tmpfs HOME`, as above, on `/home/app` of the image |
 | An environment | None is given, so `--clearenv` stays: the app sets what its children need. `st` sets `HOME`, `USER`, `LOGNAME`, and `SHELL` from the passwd entry, `TERM`, and for want of anything inherited `PATH`, `LANG=C.UTF-8`, and `TMPDIR`, which is the home directory, since `/tmp` is read-only |
 
-### What WireOS must change
+### What WireOS does
 
-1. **`scripts/make-world.sh`** takes `bin` and `web` from its stage
-   directory and then removes the directory with `rmdir`, which fails
-   when `images` is there. It has to take `images` the same way, into
-   `out/images`, with `mv`, which keeps the hard links.
-2. **`out/ports/linux`**, the work directory, is where the sources are,
-   and must not be replaced: the exported images are in `out/images`,
-   not under `out/ports`, for that reason.
-3. **The registry and the sandbox.** An app that has an image is
-   started as above, from its manifest, and not as `out/bin/NAME`. The
-   check of `make-world.sh` that every app of the registry is in
-   `out/bin` has to accept an app that is in `out/images`.
-4. **The build machine** needs podman, rootless, and the network to
+The launcher service starts an app that its registry names as a port,
+`linux-ports/st`, as above, from `out/images/linux-ports/st`
+(`image.rs` and `sandbox.rs` of `crates/wireos-launcher`). What the
+rest of WireOS does about images:
+
+1. **`scripts/make-world.sh`** calls `scripts/build.sh DIR NAME...`
+   with its `out/` as `DIR` and the ports its registry names. Its
+   programs are built in a stage directory and moved over `out/bin`
+   at the end; the images are not, since each is replaced by a rename
+   here and one that is up to date is not touched.
+   `scripts/make-ports.sh linux-ports/NAME` there builds one port and
+   nothing else.
+2. **`out/linux-ports`**, the work directory, is where the sources
+   are, and is never replaced by a build: the exported images are in
+   `out/images` and not beside the sources for that reason.
+   `scripts/make-clean.sh` there refuses to remove `out/` while a
+   source has unsaved work.
+3. **The build machine** needs podman, rootless, and the network to
    build the images the first time: 82 MB for Debian's image, and the
-   packages. CI has to have both, or the images have to be built
-   elsewhere and stored.
-5. **Replacing `out/images` while the system runs** removes the files
-   under the bind mount of an app that is open: what it has mapped
-   stays, and what it opens next is gone. `out/bin` has the same
-   property for one file; an image has many.
-6. **`world.lock`** does not name this repository yet.
+   packages.
+4. **Replacing an image while the system runs.** The directory of an
+   image is replaced by a rename, and the old one is removed: an app
+   that is open keeps what it has mapped, and what it opens next is
+   gone. A build that finds the image up to date does not touch it,
+   so only a build that changes a port disturbs the terminals that
+   are open.
 
 ## Not verified
 
-- The launcher service was not changed: the contract was run with
-  `tests/run-image.sh` only.
+- That `tests/run-image.sh` and the launcher service pass the same
+  arguments is kept by hand: no test compares the two.
 - The limits that the sandbox does not set: processes, memory, and
   CPU time. What a shell can do with that, and what it can read of the
   machine, is listed in

@@ -14,11 +14,16 @@ upstream 仓库和 commit，并存放 patch 以及新增的文件，让该软件
 
 | Port | Upstream | 状态 |
 |---|---|---|
-| [st](../../../ports/st/README.md) | [st](https://st.suckless.org)，一个不使用 toolkit 的终端模拟器 | 已是 ViewWire app：用 layer 组成的 front end 取代 X11 的 front end，并在 app 的 sandbox 中运行 shell。尚无选择、剪贴板和指针。WireOS 还不会启动它 |
+| [st](../../../ports/st/README.md) | [st](https://st.suckless.org)，一个不使用 toolkit 的终端模拟器 | 已是 ViewWire app：用 layer 组成的 front end 取代 X11 的 front end，并在 app 的 sandbox 中运行 shell。尚无选择、剪贴板和指针。WireOS 把它作为 Terminal 启动 |
 
 之后是 GTK 4，然后是 [Ghostty](https://ghostty.org)。
 
 ## 目录结构
+
+port 在这里的名称就是单纯的 `st`，`scripts/port.sh` 用的就是它。从仓库之外，
+要连同仓库一起指名：`linux-ports/st`。WireOS 在 registry 和
+`scripts/make-ports.sh linux-ports/st` 中都这样称呼它，为它生成的东西也放在
+这个名称之下，所以另一个 ports 仓库可以有自己的 `st`。
 
 每个 port 是 `ports/` 下一个以软件命名的目录。port 独占这个目录，与共用的
 部分分开，即使有上百个 port 也不会塞满仓库的最上层；这也为日后像 FreeBSD
@@ -41,7 +46,7 @@ ports 那样的分类（`x11/st`）留出空间，目前还没有使用分类。
 | `lib/` | port 共用的东西。`lib/viewwire-c` 是给用 C 编写的 port 使用的 ViewWire protocol：message 是在构建 port 时由 ViewWire 的 `.proto` 文件生成的 |
 | `base/` | 每个 port 的 image 共用的 base image：`base.toml` 用 image 的 digest 和 snapshot 的时间固定 Debian 的版本，`Containerfile` 用来构建它 |
 | `scripts/rootfs.sh` | 把 image 的归档文件做成目录中的 root file system；由 `scripts/port.sh build` 调用 |
-| `scripts/build.sh DIR`、`scripts/check.sh`、`scripts/clean.sh`、`scripts/set-version.sh VERSION` | WireOS 用来构建、检查、清理每个仓库，并赋予它系统版本的四个脚本。WireOS 不会调用这里的其他东西 |
+| `scripts/build.sh [--force] DIR [NAME...]`、`scripts/check.sh`、`scripts/clean.sh`、`scripts/set-version.sh VERSION` | WireOS 用来构建、检查、清理每个仓库，并赋予它系统版本的四个脚本。对这个仓库，WireOS 还会调用 `scripts/build.sh --list DIR`，并在删除自己的 `out/` 之前调用 `scripts/port.sh unsaved` |
 | `tests/` | `scripts/port.sh` 的测试，由 `scripts/check.sh` 运行。测试以当场创建的 git 仓库作为 upstream，不使用网络。image 测试会用 podman 构建 image 并使用网络，只有 `scripts/check.sh --images` 才会运行；`tests/st/` 是这些测试用来测试终端的 display，用 Python 编写 |
 | `docs/images.md` | container image：目录结构、共享的部分，以及 WireOS 的 launcher service 如何使用 image |
 | `VERSION` | 系统的版本，WireOS 的每个仓库都带有。它不是任何 port 的版本 |
@@ -55,9 +60,14 @@ patch 并构建：
 | `$PORTS_WORK_DIR/NAME/build/` | port 的 recipe 在两次构建之间保留的东西 |
 | `$PORTS_WORK_DIR/NAME/install/` | 有 image 的 port，其 recipe 安装的东西，之后会加入 runtime image |
 
-没有设置 `PORTS_WORK_DIR` 时，它是这个仓库中的 `work/`，git 会忽略该目录。
-WireOS 把它设为自己的 `out/ports/linux`。`PORTS_DIR` 可以指定这个仓库以外
-的 ports 目录，测试就是这样用的。
+设置了 `PORTS_WORK_DIR` 时，工作目录就是它。没有设置、而这个仓库是 checkout
+在 WireOS 的 tree 中（位于某个含有 `world.lock` 和 `scripts/make-world.sh`
+的目录的 `world/linux-ports`）时，工作目录是那个 tree 的 `out/linux-ports`，
+WireOS 自己设置的也是它：手动运行 `scripts/port.sh fetch st` 和 WireOS 的
+构建用的是同一个 `out/linux-ports/st`，checkout 里不会生成任何东西。其他
+情况下，它是这个仓库中的 `work/`，git 会忽略该目录。`scripts/port.sh status`
+会先打印这个目录。`PORTS_DIR` 可以指定这里的 `ports/` 以外的 ports 目录，
+它的 `base/` 和 `lib/` 在它旁边，测试就是这样用的。
 
 这些脚本需要 bash、git，以及 GNU coreutils、findutils、sed 和 tar，
 Debian 系统都有。有 `Containerfile` 的 port 还需要
@@ -166,8 +176,8 @@ upstream 中的东西：尚未 commit 的修改、git 既未跟踪也未忽略�
 `patch` 或 `save` 之后任何 branch 上的 commit、停在中途的 `git am` 或
 `git rebase`。没有 `--force` 时，`patch` 和 `distclean` 会拒绝丢弃未保存的
 工作，`save` 也会拒绝替换一个在应用之后被改过的 port。在 WireOS 中，工作
-目录位于 `out/` 之下，而 `out/` 会被整个删除，所以删除之前请先看
-`unsaved`。
+目录位于 `out/` 之下，而 `out/` 会被整个删除：WireOS 的
+`scripts/make-clean.sh` 会先运行 `unsaved`，有未保存的工作就停下来。
 
 ```sh
 scripts/port.sh image st         # 用 podman 构建这个 port 的 image
@@ -231,6 +241,38 @@ recipe 还可以读取另外两个目录，各自在存在时才提供。`PORTS_
 
 `scripts/build.sh DIR` 会把每个 port 构建到 `DIR` 中，需要时先 fetch、
 patch 并构建它们的 image，所以第一次运行会使用网络。
+`scripts/build.sh DIR NAME...` 只构建指名的 port：WireOS 的
+`scripts/make-world.sh` 指名 registry 中有的 port，`scripts/make-ports.sh`
+指名交给它的 port。
+
+### 什么算是 up to date
+
+`scripts/port.sh all NAME DIR`（`scripts/build.sh` 也一样）在 port 的 image
+是由相同的 **input** 构建出来时，会保留它不动，并说明这一点。port 的 input
+是：
+
+| Input | 内容 |
+|---|---|
+| port 本身 | `ports/NAME/`：`port.toml`、`patches/`、`files/`、`Containerfile` 和 `scripts/` |
+| base | `base/` |
+| port 共用的东西 | `lib/` |
+| protocol | ViewWire 的 `proto/`，也就是交给 recipe 的那一份 |
+| 脚本 | 这里的 `scripts/`，负责构建和导出 |
+| 源代码 | 只有在 `source/` 有未保存的工作时：它当前的 tree，包含尚未 commit 的文件 |
+
+每个文件计入的是路径、权限和 SHA-256；时间不计入，`README.md` 也不计入。
+全部内容的 SHA-256 就是 image 的 `manifest.toml` 中的 `inputs_sha256`。计算
+它不需要 image、不需要网络，甚至不需要源代码，所以 up to date 的 port 只花
+不到一秒，已有导出 image 的机器不需要 podman 就能知道这一点。
+
+`all` 和 `build.sh` 的 `--force` 会构建 up to date 的 port。它使用 podman
+的 cache，也不会丢弃任何工作：那是 `image --force` 和 `patch --force` 做的
+事，不会连带发生。`scripts/port.sh built DIR` 和
+`scripts/build.sh --list DIR` 会说明每个 port 在 `DIR` 中的 image 是尚未
+构建、out of date，还是 up to date。
+
+不算 input 的东西：podman 的 image，它们以 recipe 命名，缺少时才构建；以及
+podman 和主机上各种工具的版本。
 
 ### Container image
 
@@ -247,12 +289,12 @@ service 如何使用 image，见 [docs/images.md](../../images.md)；简述如�
   存储中只存在一份。
 - **podman 只是构建工具。** `scripts/port.sh image NAME` 构建这三个
   image。系统运行时，没有任何东西在 container 中运行。
-- **image 会导出成一个目录。** `build` 会写出 `DIR/images/NAME/`：
+- **image 会导出成一个目录。** `build` 会写出 `DIR/images/linux-ports/NAME/`：
   `rootfs/` 是只读的 root file system，launcher service 把它作为 app 的
   sandbox 的 `/`；`manifest.toml` 记录程序、运行时使用的 UID 和 GID、
   image、base 以及 snapshot；`packages` 列出其中每个 Debian 软件包及其
   版本；`files` 列出每个文件及其 SHA-256；`setuid` 列出被去掉 setuid 或
-  setgid 位的文件。base 只导出一次，放在 `DIR/images/base/`；port 的 image
+  setgid 位的文件。base 只导出一次，放在 `DIR/images/linux-ports/base/`；port 的 image
   中与 base 相同的文件，是指向 base 的 hard link：不论有多少 port，在磁盘上
   和 page cache 中都只有一份。
 - **有 image 的 port 不会在 `DIR/bin` 中放任何东西**：WireOS 会用主机
@@ -262,7 +304,7 @@ service 如何使用 image，见 [docs/images.md](../../images.md)；简述如�
 
 ```sh
 scripts/port.sh all st out                   # fetch、patch、image、build、导出
-tests/run-image.sh out/images/st -v          # 以 launcher service 将采用的方式启动
+tests/run-image.sh out/images/linux-ports/st -v   # 以 launcher service 采用的方式启动
 ```
 
 ### 信任范围

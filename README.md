@@ -13,11 +13,18 @@ app: one that sends a scene graph to the display, not pixels.
 
 | Port | Upstream | State |
 |---|---|---|
-| [st](ports/st/README.md) | [st](https://st.suckless.org), a terminal emulator that uses no toolkit | A ViewWire app: a front end of layers in place of the X11 one, and a shell in the app's sandbox. No selection, clipboard, or pointer yet. WireOS does not start it yet |
+| [st](ports/st/README.md) | [st](https://st.suckless.org), a terminal emulator that uses no toolkit | A ViewWire app: a front end of layers in place of the X11 one, and a shell in the app's sandbox. No selection, clipboard, or pointer yet. WireOS starts it as its Terminal |
 
 GTK 4 and then [Ghostty](https://ghostty.org) are to follow.
 
 ## Layout
+
+A port has a plain name here, `st`, which is what `scripts/port.sh`
+takes. From outside the repository it is named with the repository,
+`linux-ports/st`: that is how WireOS names it in its registry and in
+`scripts/make-ports.sh linux-ports/st`, and where what is generated for
+it goes, so that another repository of ports can have an `st` of its
+own.
 
 Each port is a directory of `ports/`, named for the software. The
 ports have that directory to themselves, apart from what they share, so
@@ -42,7 +49,7 @@ The rest is the mechanism:
 | `lib/` | What ports share. `lib/viewwire-c` is the ViewWire protocol for a port written in C: the messages are generated from ViewWire's `.proto` file when a port is built |
 | `base/` | The base image that the images of every port start from: `base.toml` pins Debian by the digest of its image and by the time of its snapshot, and `Containerfile` builds it |
 | `scripts/rootfs.sh` | Makes a root file system in a directory of an image's archive; `scripts/port.sh build` calls it |
-| `scripts/build.sh DIR`, `scripts/check.sh`, `scripts/clean.sh`, `scripts/set-version.sh VERSION` | What WireOS builds, checks, and cleans every repository through, and gives it the version of the system with. It calls nothing else here |
+| `scripts/build.sh [--force] DIR [NAME...]`, `scripts/check.sh`, `scripts/clean.sh`, `scripts/set-version.sh VERSION` | What WireOS builds, checks, and cleans every repository through, and gives it the version of the system with. Of this repository it also calls `scripts/build.sh --list DIR`, and `scripts/port.sh unsaved` before it removes its `out/` |
 | `tests/` | The tests of `scripts/port.sh`, which `scripts/check.sh` runs. They use git repositories made on the spot as upstreams, and no network. The image tests, which build images with podman and use the network, are run by `scripts/check.sh --images` only; `tests/st/` is the display that they test the terminal with, in Python |
 | `docs/images.md` | The container images: their layout, what they share, and what the launcher service of WireOS does with one |
 | `VERSION` | The version of the system, as every repository of WireOS carries it. It is not the version of any port |
@@ -56,10 +63,16 @@ The upstream source is never committed here. It is fetched into the
 | `$PORTS_WORK_DIR/NAME/build/` | What the port's recipe keeps between builds |
 | `$PORTS_WORK_DIR/NAME/install/` | What the recipe of a port with images installed, before it is added to the runtime image |
 
-`PORTS_WORK_DIR` is `work/` in this repository unless it is set, and git
-ignores that directory. WireOS sets it to its `out/ports/linux`.
-`PORTS_DIR` names another directory of ports than this repository, as
-the tests do.
+The work directory is `PORTS_WORK_DIR` if that is set. If it is not,
+and the repository is checked out in a WireOS tree, as
+`world/linux-ports` of a directory that has `world.lock` and
+`scripts/make-world.sh`, it is `out/linux-ports` of that tree, which is
+also what WireOS sets: `scripts/port.sh fetch st` by hand and a build by
+WireOS work on the same `out/linux-ports/st`, and nothing is generated
+inside the checkout. Anywhere else it is `work/` in this repository,
+which git ignores. `scripts/port.sh status` prints the directory first.
+`PORTS_DIR` names another directory of ports than `ports/` here, with
+its `base/` and `lib/` beside it, as the tests do.
 
 The scripts need bash, git, and GNU coreutils, findutils, sed, and tar,
 which a Debian system has. A port with a `Containerfile` also needs
@@ -182,8 +195,8 @@ commits on any branch since the last `patch` or `save`, a `git am` or
 `git rebase` that has stopped. `patch` and `distclean` refuse to drop unsaved work
 without `--force`, and `save` refuses, without `--force`, to replace a
 port that was changed since it was applied. The work directory is under
-`out/` in WireOS, which is removed as a whole, so look at `unsaved`
-before removing it.
+`out/` in WireOS, which is removed as a whole: its `scripts/make-clean.sh`
+runs `unsaved` first, and stops if there is such work.
 
 ```sh
 scripts/port.sh image st         # build the images of the port, with podman
@@ -251,7 +264,42 @@ nothing.
 
 `scripts/build.sh DIR` builds every port into `DIR`, fetching and
 patching those that need it and building their images, and so uses the
-network the first time.
+network the first time. `scripts/build.sh DIR NAME...` builds the ports
+that are named: WireOS's `scripts/make-world.sh` names those its
+registry has, and its `scripts/make-ports.sh` those it is given.
+
+### What is up to date
+
+`scripts/port.sh all NAME DIR`, and so `scripts/build.sh`, leaves the
+image of a port as it is when it was built from the same **inputs**,
+and says so. The inputs of a port are:
+
+| Input | What |
+|---|---|
+| The port | `ports/NAME/`: `port.toml`, `patches/`, `files/`, the `Containerfile`, and `scripts/` |
+| The base | `base/` |
+| What ports share | `lib/` |
+| The protocol | `proto/` of ViewWire, as the recipe is given it |
+| The scripts | `scripts/` here, which build and export |
+| The source | Only while `source/` has unsaved work: its tree as it is, files that are not committed included |
+
+For each file, its path, its permissions, and its SHA-256 count; its
+time does not, and neither does a `README.md`. The SHA-256 of all of it
+is `inputs_sha256` in the image's `manifest.toml`. Computing it needs
+no image, no network, and not even the source, so a port that is up to
+date costs a fraction of a second, and a machine that has the exported
+image needs no podman to find that out.
+
+`--force`, of `all` and of `build.sh`, builds a port that is up to
+date. It uses podman's cache and drops no work: `image --force` and
+`patch --force` do that, and are not implied.
+`scripts/port.sh built DIR` and `scripts/build.sh --list DIR` say for
+each port whether its image in `DIR` is not built, out of date, or up
+to date.
+
+What is not an input: podman's images, which are named for their
+recipes and built when they are missing; and the versions of podman
+and of the tools on the machine.
 
 ### Container images
 
@@ -271,13 +319,13 @@ with an image; in short:
 - **podman is a build tool only.** `scripts/port.sh image NAME` builds
   the three images. Nothing runs in a container when the system does.
 - **An image is exported to a directory.** `build` writes
-  `DIR/images/NAME/`: `rootfs/`, a read-only root file system that the
+  `DIR/images/linux-ports/NAME/`: `rootfs/`, a read-only root file system that the
   launcher service gives the app's sandbox as `/`; `manifest.toml`,
   which names the program, the UID and GID it runs as, the images, the
   base, and the snapshot; `packages`, every Debian package in it with
   its version; `files`, every file with its SHA-256; and `setuid`, the
   files whose setuid or setgid bit was taken away. The base is exported
-  once, to `DIR/images/base/`, and a file that a port's image has
+  once, to `DIR/images/linux-ports/base/`, and a file that a port's image has
   unchanged from the base is a hard link to it: one file on disk and in
   the page cache, for all ports.
 - **Nothing is put in `DIR/bin`** for a port with images: WireOS starts
@@ -287,7 +335,7 @@ with an image; in short:
 
 ```sh
 scripts/port.sh all st out                   # fetch, patch, image, build, export
-tests/run-image.sh out/images/st -v          # start it as the launcher service will
+tests/run-image.sh out/images/linux-ports/st -v   # start it as the launcher service does
 ```
 
 ### What is trusted

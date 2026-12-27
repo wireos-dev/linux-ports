@@ -224,15 +224,15 @@ and a shell makes it a matter of typing.
    `/proc/kallsyms` shows zeros for addresses, and `/proc/kcore` and
    `dmesg` are refused.
 5. **`/proc/self/mountinfo` shows the path of the image on the
-   machine**, such as `/home/USER/…/out/images/st/rootfs`, which names
+   machine**, such as `/home/USER/…/out/images/linux-ports/st/rootfs`, which names
    the user who runs the launcher service, and the device and file
    system type under it.
 6. **`/proc/1/cmdline` is bubblewrap's command line**: the same path,
    and every argument of the sandbox. Nothing secret is in it today;
    nothing secret may ever be passed that way.
 7. **The name of the machine** was visible, as `hostname` and in the
-   prompt, until the contract set one with `--hostname`. The launcher
-   service does not set it yet.
+   prompt, until the contract set one with `--hostname`, which the
+   launcher service passes for every app.
 8. **No seccomp filter.** Every system call of the kernel can be made:
    the attack surface on the kernel is all of it, less what the
    missing capabilities and user namespaces refuse. `/proc/keys`

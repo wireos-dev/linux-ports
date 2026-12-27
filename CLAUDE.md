@@ -22,11 +22,24 @@ a port; read it first.
   ([docs/images.md](docs/images.md)). `base/` is the base image they
   share, pinned in `base/base.toml`; `scripts/lib/image.sh` builds the
   images with podman and exports the runtime image to
-  `DIR/images/NAME`; `scripts/rootfs.sh` makes the root file system of
+  `DIR/images/linux-ports/NAME`, replacing the directory by a rename;
+  `scripts/rootfs.sh` makes the root file system of
   the exported archive, and knows nothing of podman or ports.
   `tests/run-image.sh` starts an exported image with the arguments of
-  bubblewrap that the launcher service of WireOS is to use: change it
-  and `docs/images.md` together.
+  bubblewrap that the launcher service of WireOS uses
+  (`crates/wireos-launcher/src/sandbox.rs` there): change it,
+  `docs/images.md`, and the launcher service together.
+- A port has a plain name here, `st`. Outside this repository it is
+  `linux-ports/st`: in WireOS's registry, in its
+  `scripts/make-ports.sh`, and in the paths of what is generated,
+  `out/linux-ports/st` and `out/images/linux-ports/st`. `port.sh`
+  takes the plain name only.
+- An image is up to date when `inputs_sha256` in its manifest is the
+  digest of the port's inputs, which `inputs_digest` in
+  `scripts/lib/build.sh` computes and the README lists. A new kind of
+  input must be added to both. When the meaning of the digest changes,
+  raise the number in its first line, so that every image is built
+  again.
 - `lib/` is what ports share. `lib/viewwire-c` is the ViewWire
   protocol for a port written in C: nanopb generates the messages
   from ViewWire's `.proto` file when a port is built, and
@@ -48,10 +61,12 @@ a port; read it first.
   `cmd_NAME` in a file of `scripts/lib/`, and its usage is the lines
   there that start with `#:`. `port.sh` itself holds what they share:
   the validation of names, `port.toml`, and how git is run.
-- The upstream source is in the work directory, `PORTS_WORK_DIR`, or
-  else `work/` here: `NAME/source`, a git repository with the port on
-  the branch `port`, `NAME/build`, and `NAME/install`. WireOS sets
-  `PORTS_WORK_DIR` to its `out/ports/linux`.
+- The upstream source is in the work directory: `NAME/source`, a git
+  repository with the port on the branch `port`, `NAME/build`, and
+  `NAME/install`. It is `PORTS_WORK_DIR`; or else, in a checkout at
+  `world/linux-ports` of a WireOS tree, that tree's `out/linux-ports`,
+  which is also what WireOS sets; or else `work/` here. Nothing is
+  generated in the checkout of a WireOS tree.
 - What `port.sh` keeps about a port in `source/.git` is listed at the
   top of `scripts/lib/patch.sh`. Work is unsaved when it is reachable
   from `HEAD` or a branch and from no ref under `refs/ports/`, or is
@@ -60,12 +75,15 @@ a port; read it first.
   `scripts/build.sh DIR`, `scripts/check.sh`, and `scripts/clean.sh`,
   and sets its version with `scripts/set-version.sh VERSION`
   ([WireOS's design decisions 10 and 13](https://github.com/wireos-dev/wireos/blob/main/docs/design-decisions.md)).
-  It calls nothing else here: keep their names and arguments.
-  `scripts/build.sh` puts the exported images in `DIR/images`, and
-  would put the program of a port without images in `DIR/bin`; it puts
-  nothing else in `DIR`. WireOS takes `bin` and `web` from `DIR` today:
-  what it must change to take `images` is in
-  [docs/images.md](docs/images.md#what-wireos-must-change).
+  Of a repository of ports it also calls
+  `scripts/build.sh [--force] DIR NAME...`, with the ports it wants,
+  `scripts/build.sh --list DIR`, and `scripts/port.sh unsaved`, and it
+  sets `PORTS_WORK_DIR`. It calls nothing else here: keep their names,
+  arguments, and what they print. `DIR` is WireOS's `out/`, not a
+  stage directory: `scripts/build.sh` puts the exported images in
+  `DIR/images/linux-ports`, each replaced by a rename and left alone
+  when it is up to date, and would put the program of a port without
+  images in `DIR/bin`; it puts nothing else in `DIR`.
 - This repository has no version of its own. `VERSION` holds the version
   of the system. Never change it or make a tag here by hand:
   `scripts/release-world.sh VERSION` in `wireos` does both. The version
