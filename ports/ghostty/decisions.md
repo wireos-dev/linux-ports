@@ -3,7 +3,9 @@
 This document records the decisions that concern the port
 `linux-ports/ghostty` alone, with their rationale, in the form of
 [WireOS's design decisions](https://github.com/wireos-dev/wireos/blob/main/docs/design-decisions.md).
-Each is numbered and dated with the day the owner made it.
+Each is numbered and dated with the day the owner made it. A decision
+marked **Proposed** was made by the agent that wrote it, on the day
+given, and waits for the owner to confirm or change it.
 
 The port was written while the owner was away, and these were its
 proposals, in WireOS's `docs/ports.md`, until the owner decided them.
@@ -211,3 +213,84 @@ in `tests/ghostty/test_terminal.py`.
 |---|---|
 | Ghostty's encoding in every mode (option A), as the port had | Ctrl+[ is not Escape for a program that reads legacy keys, and an iPad's keyboard has no other |
 | xterm's bytes for the three in every mode | A program that asked for the Kitty keyboard protocol could not tell Ctrl+[ from Escape, which is what it asked for |
+
+## 8. The pointer and the wheel, as Ghostty's surface handles them
+
+**Proposed:** 2026-12-28, by the agent, for the owner to confirm
+
+ViewWire's display now reports every pointer button, the modifiers,
+and wheels. The port takes them as Ghostty's `Surface.zig` does, with
+libghostty-vt doing the work:
+
+- **Mouse reports.** While a program has asked for any mouse tracking,
+  presses, releases, drags, motion, and the wheel go to it, encoded by
+  libghostty-vt's mouse encoder from the terminal's modes, motion once
+  for each cell. Buttons are numbered as xterm numbers them: W3C's back
+  and forward are 8 and 9. The wheel is a press of 64 or 65 (66 or 67
+  across) for each line. Shift bypasses reporting to select, unless the
+  program asked for Shift with `XTSHIFTESCAPE`.
+- **Selection.** Otherwise the primary button selects through
+  libghostty-vt's selection gesture: cells by a drag, a word by a
+  double click, a line by a triple, within 500 ms and 6 pixels; a single
+  click clears it. Selected cells are drawn in the theme's selection
+  colors, or their own swapped, by the colors of the runs, as Ghostty's
+  renderer does; a key that sends anything clears it
+  (`selection-clear-on-typing`). Other buttons select nothing.
+- **The wheel.** In the alternate screen without reports and with mode
+  1007, as it is at first, the wheel sends Up or Down for each line, in
+  the cursor key mode's form. Otherwise it scrolls the viewport: lines
+  as the display reports them, pixels divided by the row's height with
+  the fraction kept, pages as the screen's rows. Scrolled back, output
+  leaves the viewport where it is, and a key that sends anything
+  scrolls to the bottom (`scroll-to-bottom = keystroke, no-output`,
+  Ghostty's default).
+
+**Rationale.** The terminal is Ghostty's core, and its users expect
+Ghostty's behavior; libghostty-vt's C API has the mouse encoder, the
+selection gesture, the per-row selection of the render state, and
+viewport scrolling, so the port adds 400 lines of mapping and no
+encoding of its own. Measured with the tests' display: a line
+scrolled back by the wheel costs 100 bytes, the row that comes in and
+the content's frame, against 156 for a line scrolled in by output,
+which also moves the cursor.
+
+- **Cost:** the selection cannot be copied: the protocol has no
+  clipboard (WireOS's TODO). The encoder and the gesture take whole
+  pixels, so positions are mapped onto cells of the display's cell
+  rounded; SGR-Pixels reports positions on that grid, not the
+  display's. A drag beyond the screen's edge stops at the edge and does
+  not autoscroll, and Shift+PageUp does not scroll.
+
+Tested by `test_the_wheel_scrolls_the_scrollback`,
+`test_the_wheel_is_the_cursor_keys_in_the_alternate_screen`,
+`test_a_program_that_asks_gets_mouse_reports`, and
+`test_the_primary_button_selects` in `files/wireos/test.c`, and by
+`test_the_wheel_scrolls_back_through_the_scrollback`,
+`test_the_wheel_is_the_cursor_keys_in_the_alternate_screen`,
+`test_a_program_that_asks_gets_mouse_reports`, and
+`test_a_drag_selects_in_the_selection_colors` in
+`tests/ghostty/test_terminal.py`.
+
+| Alternative | Why not |
+|---|---|
+| Encoding SGR reports in the port | libghostty-vt's encoder knows every format and mode, and the deduplication of motion by cell |
+| A highlight layer for each selected run | More layers and bytes than recoloring the runs, which the port compares and sends only where they differ; and not how Ghostty draws a selection |
+| Ghostty's discrete multiplier of 3 lines a notch | The display reports pixels for most wheels (100 a notch in Chromium, some 5.7 rows) and lines for others (3 a notch in Firefox) already scaled; multiplying again would scroll too far |
+| Output scrolling to the bottom | Not Ghostty's default; reading back while a build runs would be impossible |
+
+## 9. The cell is as tall as a row on a display that draws box drawing
+
+**Proposed:** 2026-12-28, by the agent, for the owner to confirm
+
+With the feature `box-drawing`, every text gets `Text.cell_height`, the
+row's height, and the display draws box drawing, blocks, and Braille as
+shapes that fill it, meeting across rows. Without the feature, the
+text has no cell height, as before.
+
+- **Cost:** 5 bytes a text: a typed character is 156 bytes, a line
+  scrolled in 156.
+
+| Alternative | Why not |
+|---|---|
+| A cell height only on runs that hold box drawing or Braille | A run's height would change with its text, and a row's runs would center their glyphs differently |
+

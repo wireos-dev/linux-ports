@@ -20,7 +20,7 @@ The port has no patch: Ghostty's source is built as it is, at the tag
 
 Why it is made so, and what else was weighed, is in
 [decisions.md](decisions.md): the front end in C, the tag, the rows,
-the cell, the cursor, the themes, and the keys.
+the cell, the cursor, the themes, the keys, and, proposed, the pointer.
 
 | Part | What it does |
 |---|---|
@@ -29,7 +29,8 @@ the cell, the cursor, the themes, and the keys.
 | `files/wireos/keys.c` | The display's `KeyEvent`, a W3C `code` and `key`, as libghostty-vt's key event, encoded by its key encoder |
 | `files/wireos/settings.c` | The font size and the theme, and the menu that sets them |
 | `files/wireos/theme.c` | Ghostty's theme files: listed, read, and parsed, all bounded |
-| `files/wireos/test.c` | The tests of the keys, the grid, the settings, and the parser of theme files, run by `make check` in the recipe, under AddressSanitizer and UBSan too |
+| `files/wireos/mouse.c` | The display's pointer and wheel: mouse reports by libghostty-vt's mouse encoder, the selection by its selection gesture, and scrolling through the scrollback |
+| `files/wireos/test.c` | The tests of the keys, the grid, the settings, the parser of theme files, and the pointer and the wheel, run by `make check` in the recipe, under AddressSanitizer and UBSan too |
 | `files/wireos/Makefile` | Compiles the front end against libghostty-vt and [the ViewWire protocol in C](../../lib/viewwire-c/README.md), C99 with every warning an error |
 | `Containerfile` | The build image: the base, a C compiler, make, nanopb, Zig 0.17.1 and the Zig packages libghostty-vt needs, and Ghostty's themes, downloaded and verified by SHA-256. The runtime image: the base, `less`, `vim-tiny`, `procps`, `htop`, `fastfetch`, and `btop`, and bash as the shell of the user `app` |
 | `scripts/build.sh` | Compiles libghostty-vt with Zig, offline; builds the protocol library and runs its tests; compiles the front end, hardened as Debian compiles, and runs its tests; compiles both again with AddressSanitizer and UBSan for the image tests; installs `/usr/bin/ghostty-vw` and the themes |
@@ -170,6 +171,46 @@ them. Ctrl+Shift and a letter is `CSI` *code* `;6u` in every mode, as
 Ghostty encodes it, so that a program can tell it from Ctrl and the
 letter ([decision 7](decisions.md#7-ctrl-i-and-m-are-xterms-until-a-program-asks-for-the-kitty-keyboard-protocol)).
 
+## The pointer and the wheel
+
+The terminal's root asks the display for wheel events and keeps the
+browser's context menu away from the secondary button. What the
+pointer does follows Ghostty's surface
+([decision 8](decisions.md#8-the-pointer-and-the-wheel-as-ghosttys-surface-handles-them),
+proposed):
+
+- **A program that asks for mouse reports**, with any of modes 9,
+  1000, 1002, and 1003, in any format (X10, UTF-8, SGR, URxvt,
+  SGR-Pixels), gets them from libghostty-vt's mouse encoder: presses
+  and releases of the primary, middle, and secondary buttons, and back
+  and forward as 8 and 9, drags and motion as its mode asks, once for
+  each cell, with Shift, Control, Alt, and Meta, and the wheel as
+  buttons 64 and 65, or 66 and 67 across, once for each line. The
+  encoder works on cells of whole pixels: the display's cell rounded.
+- **Shift selects** even then, unless the program asked for Shift with
+  `XTSHIFTESCAPE`, as in Ghostty.
+- **Otherwise the primary button selects**, by libghostty-vt's
+  selection gesture: a drag selects cells, a double click a word, a
+  triple click a line, and a single click takes the selection away.
+  Selected cells are drawn in the theme's selection colors, or with
+  their own colors swapped, as Ghostty draws them; a selection costs
+  colors, not text. It stays on its text as the screen scrolls, and a
+  key that sends anything takes it away. It cannot be copied: the
+  protocol has no clipboard. A drag past the edge of the screen does
+  not scroll.
+- **The wheel scrolls the viewport** through libghostty-vt's 10,000
+  lines of scrollback: a line for each line the display reports, a row
+  for each row's height of pixels, the fraction kept for the next turn,
+  and a screen for each page. Scrolled back, the cursor is hidden and
+  output does not move the screen; a key that sends anything goes back
+  to the bottom, as Ghostty's `scroll-to-bottom` does on a keystroke. A
+  line scrolled back costs 100 bytes: the row that comes in, and the
+  content moved by a row.
+- **In the alternate screen**, which has no scrollback, the wheel is the
+  cursor keys, Up and Down, once for each line, in the form the cursor
+  key mode asks for, so that `less` and editors scroll, while mode 1007
+  is set, as it is at first.
+
 ## The menu
 
 WireOS gives the Terminal the permission `menu`, and so a system
@@ -213,8 +254,8 @@ still work.
   under a block cursor (`cursor-text`); the rest of the palette is
   libghostty-vt's, and a color the file does not set is Ghostty's
   default. What a program set with OSC 4, 10, 11, or 12 stays. The
-  layers get their new colors and no text. Selection colors are read
-  and not used: there is no selection.
+  layers get their new colors and no text, and so does the selection,
+  in the theme's `selection-background` and `selection-foreground`.
 
   A theme file is read when it is picked. It is `key = value` lines;
   unknown keys, colors that are not `#rrggbb` or `#rgb`, and lines over
@@ -231,8 +272,8 @@ Nothing is kept: the home is a tmpfs, so the next Terminal starts at
 
 | | |
 |---|---|
-| The pointer | No pointer event is read: no selection, no mouse reporting, no wheel, and so no way to scroll back through the scrollback libghostty-vt keeps. libghostty-vt has a mouse encoder and viewport scrolling for when the pointer is read |
-| Selection and the clipboard | The protocol has no clipboard. OSC 52 is ignored |
+| The clipboard | The protocol has no clipboard: a selection cannot be copied, nothing can be pasted, and OSC 52 is ignored |
+| Scrolling by keys | Shift+PageUp and the other keys that scroll Ghostty's scrollback are sent to the shell; only the wheel scrolls |
 | Title and bell | The protocol has neither: OSC 0 and 2 and `BEL` do nothing |
 | Images | The Kitty graphics protocol, which libghostty-vt decodes, is not drawn |
 | Fonts | One family, `monospace`, the display's; no ligatures |
