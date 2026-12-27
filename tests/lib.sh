@@ -12,6 +12,10 @@ start_case() {
     mkdir -p "$case_dir/repository/ports" "$case_dir/home"
     cd "$case_dir" || exit
     export PORTS_DIR=$case_dir/repository/ports PORTS_WORK_DIR=$case_dir/work
+    # WireOS checks this repository with the ViewWire it is built with
+    # in VIEWWIRE_DIR, which a test must not find: each says for itself
+    # where ViewWire is.
+    unset VIEWWIRE_DIR
     export HOME=$case_dir/home GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
     export GIT_AUTHOR_NAME="A Developer" GIT_AUTHOR_EMAIL=developer@example.org
     export GIT_COMMITTER_NAME="A Developer" GIT_COMMITTER_EMAIL=developer@example.org
