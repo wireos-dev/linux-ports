@@ -136,7 +136,7 @@ cmd_build() {
 tree_lines() {
     [ -d "$1" ] || return 0
     (
-        cd "$1"
+        cd "$1" || exit 1
         find . -type f ! -name README.md -print0 | sort -z | xargs -0 -r stat --format '%a %n'
         find . -type f ! -name README.md -print0 | sort -z | xargs -0 -r sha256sum
         find . -type l -printf '%p -> %l\n' | sort
