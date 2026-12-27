@@ -1,4 +1,5 @@
-"""A display for the tests of the port st: the other end of the socket.
+"""A display for the tests of the terminals, st and ghostty: the other
+end of the socket.
 
 It starts the port as the launcher service of WireOS will, with
 tests/run-image.sh, and plays the display's part: it sends the viewport
@@ -27,7 +28,8 @@ MAX_NUMBER = 1_000_000
 MAX_ANCESTORS = 256
 MAX_TEXT = 4096
 
-# The grid of the port: vw.c's border, and a cell of 0.6 by 1.2 em.
+# The grid of the ports: their border, and, without capabilities, a
+# cell of 0.6 by 1.2 em.
 BORDER = 2
 FONT_SIZE = 15
 
@@ -60,8 +62,13 @@ class Layer:
         self.text = ""
         self.font = ("", 0.0, 0, False)
         self.text_color = (0.0, 0.0, 0.0, 1.0)
+        self.cell_width = 0.0
+        self.alignment = 0
         self.children = []
         self.parent = None
+        # Whether an animation of the opacity repeats without end: a
+        # cursor that blinks.
+        self.blinking = False
 
 
 def _number(value, what):
@@ -89,10 +96,12 @@ class Scene:
         "background_image", "pointer_transparent", "clips_children",
     )
 
-    def __init__(self):
+    def __init__(self, animations=False):
         self.layers = {}
         self.root = 0
         self.focus = 0
+        # Whether the app may animate, as ghostty's cursor does.
+        self.animations = animations
 
     def apply(self, transaction):
         for operation in transaction.operations:
@@ -105,6 +114,8 @@ class Scene:
                 if operation.set_root.id and operation.set_root.id not in self.layers:
                     raise Invalid(f"the root {operation.set_root.id} does not exist")
                 self.root = operation.set_root.id
+            elif kind == "animate" and self.animations:
+                self._animate(operation.animate)
             elif kind == "set_keyboard_focus":
                 layer = operation.set_keyboard_focus.layer_id
                 if layer and layer not in self.layers:
@@ -126,6 +137,25 @@ class Scene:
         if message.HasField("children"):
             self._set_children(message.id, layer, list(message.children.ids))
 
+    def _animate(self, message):
+        layer = self.layers.get(message.layer_id)
+        if layer is None:
+            raise Invalid(f"animating layer {message.layer_id}, which does not exist")
+        if [f[0].name for f in message.to.ListFields()] != ["opacity"]:
+            raise Invalid("an animation of something other than the opacity")
+        offsets = [frame.offset for frame in message.keyframes]
+        if any(not 0 < o < 1 for o in offsets) or offsets != sorted(set(offsets)):
+            raise Invalid(f"keyframes at {offsets}")
+        for frame in message.keyframes:
+            if [f[0].name for f in frame.values.ListFields()] != ["opacity"]:
+                raise Invalid("a keyframe that sets other than the opacity")
+            if not 0 <= _number(frame.values.opacity, "opacity") <= 1:
+                raise Invalid("opacity is out of range")
+        # The layer's value is the end value at once (rule 1); the
+        # animation shows it now and again.
+        layer.opacity = message.to.opacity
+        layer.blinking = message.repeat_forever
+
     def _set_properties(self, layer, props):
         for name in self.UNEXPECTED:
             if props.HasField(name):
@@ -140,6 +170,8 @@ class Scene:
             if not 0 <= _number(props.opacity, "opacity") <= 1:
                 raise Invalid("opacity is out of range")
             layer.opacity = props.opacity
+            # Setting a property cancels its animation.
+            layer.blinking = False
         if props.HasField("background_color"):
             layer.background = _color(props.background_color, "background_color")
         if props.HasField("text_color"):
@@ -155,8 +187,12 @@ class Scene:
                 raise Invalid("a font size out of range")
             if text.font.weight > 1000:
                 raise Invalid("a font weight above 1000")
+            if not 0 <= _number(text.cell_width, "cell width") <= 1024:
+                raise Invalid("a cell width out of range")
             layer.text = text.content
             layer.font = (family, text.font.size, text.font.weight, text.font.italic)
+            layer.cell_width = text.cell_width
+            layer.alignment = text.horizontal_alignment
 
     def _set_children(self, layer_id, layer, ids):
         if len(set(ids)) != len(ids):
@@ -206,7 +242,7 @@ class Scene:
         if not layer_id:
             return
         layer = self.layers[layer_id]
-        if layer.opacity == 0:
+        if layer.opacity == 0 and not layer.blinking:
             return
         x += layer.frame[0]
         y += layer.frame[1]
@@ -246,11 +282,12 @@ class Run:
 class Terminal:
     """The port st, started in its image, and the display it talks to."""
 
-    def __init__(self, protocol, run_image, image, log, width=724, height=436, program=None):
+    def __init__(self, protocol, run_image, image, log, width=724, height=436, program=None,
+                 capabilities=None, cell=(9, 18), animations=False):
         self.pb = protocol
-        self.scene = Scene()
-        # A cell, in logical pixels: 0.6 by 1.2 em.
-        self.cell = (9, 18)
+        self.scene = Scene(animations)
+        # A cell, in logical pixels: without capabilities, 0.6 by 1.2 em.
+        self.cell = cell
         self.sizes = []  # the length of each message of the app
         self.record = None
         self.buffer = b""
@@ -267,6 +304,11 @@ class Terminal:
         ours.setblocking(False)
         self.socket = ours
         self.viewport(width, height)
+        # A display sends its capabilities right after the first viewport.
+        if capabilities is not None:
+            message = self.pb.DisplayToApp()
+            message.capabilities.CopyFrom(capabilities)
+            self.send(message)
 
     # -- what the display sends --
 
