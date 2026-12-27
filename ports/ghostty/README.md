@@ -143,11 +143,16 @@ shell. So the keys are Ghostty's in every mode: the cursor keys and the
 keypad in application mode, modifyOtherKeys, and the Kitty keyboard
 protocol when a program asks for it.
 
-Where Ghostty differs from xterm and st, the port is Ghostty: Ctrl+[,
-Ctrl+I, and Ctrl+M are `CSI 91;5u`, `CSI 105;5u`, and `CSI 109;5u`, not
-`ESC`, `Tab`, and `CR`, and Ctrl+Shift and a letter is `CSI` *code*
-`;6u`, as Kitty encodes them, so that a program can tell them apart.
-Escape, Tab, and Enter are the keys for those.
+Three keys are xterm's and st's, not Ghostty's, while the program has
+not asked for the Kitty keyboard protocol: Ctrl+[, Ctrl+I, and Ctrl+M
+send `ESC`, `Tab`, and `CR`. An iPad's keyboard, such as Logitech's
+Combo Touch, has no Escape key, and Ctrl+[ is its Escape. Once a
+program asks for the Kitty keyboard protocol, with any of its flags,
+the three are what libghostty-vt's encoder answers, `CSI 91;5u`,
+`CSI 105;5u`, and `CSI 109;5u`, as in Ghostty, since the program reads
+them. Ctrl+Shift and a letter is `CSI` *code* `;6u` in every mode, as
+Ghostty encodes it, so that a program can tell it from Ctrl and the
+letter.
 
 ## The menu
 

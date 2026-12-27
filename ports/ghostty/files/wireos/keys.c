@@ -9,7 +9,9 @@
  * without modifiers, and the modifiers, and writes the sequence that the
  * terminal's modes ask for: legacy xterm sequences, modifyOtherKeys, or
  * the Kitty keyboard protocol. So there is no table of sequences here,
- * as st has, only a table of names.
+ * as st has, only a table of names, and three keys that are sent as
+ * xterm sends them while the program has not asked for the Kitty
+ * keyboard protocol (key_legacy).
  */
 #include <string.h>
 
@@ -172,6 +174,41 @@ single(const char *s)
 	return p[more + 1] ? 0 : c;
 }
 
+/*
+ * Control with [, I, or M, as st and xterm send them, while the program
+ * has not asked for the Kitty keyboard protocol: ESC, Tab, and CR. An
+ * iPad's keyboard, such as Logitech's Combo Touch, has no Escape key,
+ * and Control and [ is its Escape. Ghostty sends CSI u for these in
+ * every mode; with the Kitty keyboard protocol, under any of its flags,
+ * so does this terminal, since the program then reads them. Returns the
+ * number of bytes written, or 0 for any other key.
+ */
+static size_t
+key_legacy(GhosttyTerminal terminal, const viewwire_v1_KeyEvent *e, GhosttyKey key, uint8_t *buf,
+           size_t cap)
+{
+	GhosttyKittyKeyFlags flags = 0;
+	uint8_t byte;
+
+	if (!e->control || e->shift || e->alt || e->meta || cap < 1 ||
+	    e->phase != viewwire_v1_KeyEvent_Phase_PHASE_DOWN)
+		return 0;
+	if (key == GHOSTTY_KEY_BRACKET_LEFT)
+		byte = 0x1b;
+	else if (key == GHOSTTY_KEY_I)
+		byte = 0x09;
+	else if (key == GHOSTTY_KEY_M)
+		byte = 0x0d;
+	else
+		return 0;
+	if (ghostty_terminal_get(terminal, GHOSTTY_TERMINAL_DATA_KITTY_KEYBOARD_FLAGS, &flags) !=
+	        GHOSTTY_SUCCESS ||
+	    flags != GHOSTTY_KITTY_KEY_DISABLED)
+		return 0;
+	buf[0] = byte;
+	return 1;
+}
+
 size_t
 key_encode(GhosttyTerminal terminal, const viewwire_v1_KeyEvent *e, uint8_t *buf, size_t cap)
 {
@@ -190,6 +227,8 @@ key_encode(GhosttyTerminal terminal, const viewwire_v1_KeyEvent *e, uint8_t *buf
 	ghostty_key_encoder_set_from_terminal(encoder, terminal);
 
 	key = key_of(e->code, e->key);
+	if ((written = key_legacy(terminal, e, key, buf, cap)))
+		return written;
 	if (e->shift)
 		mods |= GHOSTTY_MODS_SHIFT;
 	if (e->control)

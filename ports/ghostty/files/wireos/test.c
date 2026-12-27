@@ -108,12 +108,18 @@ test_keys_are_encoded_by_the_terminal_s_modes(void)
 	CHECK(!strcmp(press("KeyC", "c", "", "c"), "\003"));
 	CHECK(!strcmp(press("", "c", "", "c"), "\003"));
 	CHECK(!strcmp(press("KeyA", "a", "a", "a"), "\033a"));
-	/* Ghostty's, not xterm's: these are told apart from Escape, Tab,
-	 * Enter, and Control and A. */
-	CHECK(!strcmp(press("BracketLeft", "[", "", "c"), "\033[91;5u"));
-	CHECK(!strcmp(press("KeyI", "i", "", "c"), "\033[105;5u"));
-	CHECK(!strcmp(press("KeyM", "m", "", "c"), "\033[109;5u"));
+	/* xterm's, not Ghostty's, while the program has not asked for the
+	 * Kitty keyboard protocol: Control and [ is the Escape of a
+	 * keyboard without one. Control, Shift, and a letter is Ghostty's,
+	 * told apart from Control and the letter. */
+	CHECK(!strcmp(press("BracketLeft", "[", "", "c"), "\033"));
+	CHECK(!strcmp(press("KeyI", "i", "", "c"), "\t"));
+	CHECK(!strcmp(press("KeyM", "m", "", "c"), "\r"));
+	CHECK(!strcmp(press("", "[", "", "c"), "\033"));
 	CHECK(!strcmp(press("KeyA", "A", "", "cs"), "\033[97;6u"));
+	/* With another modifier, or let go, they are the encoder's. */
+	CHECK(strcmp(press("BracketLeft", "{", "", "cs"), "\033") != 0);
+	CHECK(!strcmp(press("KeyM", "m", "", "ca"), "\033[109;7u"));
 	CHECK(!strcmp(press("Enter", "Enter", "", ""), "\r"));
 	CHECK(!strcmp(press("Tab", "Tab", "", ""), "\t"));
 	CHECK(!strcmp(press("Tab", "Tab", "", "s"), "\033[Z"));
@@ -128,6 +134,34 @@ test_keys_are_encoded_by_the_terminal_s_modes(void)
 	/* In application cursor mode, which a program sets. */
 	ghostty_terminal_vt_write(term, (const uint8_t *)app_cursor, strlen(app_cursor));
 	CHECK(!strcmp(press("ArrowUp", "ArrowUp", "", ""), "\033OA"));
+}
+
+/* Under the Kitty keyboard protocol, with any of its flags, the three
+ * keys are the encoder's CSI u, and they are xterm's again once the
+ * program gives the protocol up. */
+static void
+test_kitty_keyboard_protocol_takes_the_three_keys(void)
+{
+	static const char *const modes[] = { "\033[>1u", "\033[>8u", "\033[>2u" };
+	const char *pop = "\033[<u";
+	size_t i;
+
+	for (i = 0; i < sizeof(modes) / sizeof(modes[0]); i++) {
+		ghostty_terminal_vt_write(term, (const uint8_t *)modes[i], strlen(modes[i]));
+		CHECK(strcmp(press("BracketLeft", "[", "", "c"), "\033") != 0);
+		CHECK(strcmp(press("KeyI", "i", "", "c"), "\t") != 0);
+		CHECK(strcmp(press("KeyM", "m", "", "c"), "\r") != 0);
+		ghostty_terminal_vt_write(term, (const uint8_t *)pop, strlen(pop));
+	}
+	ghostty_terminal_vt_write(term, (const uint8_t *)modes[0], strlen(modes[0]));
+	CHECK(!strcmp(press("BracketLeft", "[", "", "c"), "\033[91;5u"));
+	CHECK(!strcmp(press("KeyI", "i", "", "c"), "\033[105;5u"));
+	CHECK(!strcmp(press("KeyM", "m", "", "c"), "\033[109;5u"));
+	CHECK(!strcmp(press("KeyA", "A", "", "cs"), "\033[97;6u"));
+	CHECK(!strcmp(press("Escape", "Escape", "", ""), "\033[27u"));
+	ghostty_terminal_vt_write(term, (const uint8_t *)pop, strlen(pop));
+	CHECK(!strcmp(press("BracketLeft", "[", "", "c"), "\033"));
+	CHECK(!strcmp(press("Escape", "Escape", "", ""), "\033"));
 }
 
 static void
@@ -287,6 +321,7 @@ main(void)
 		die("cannot make a terminal\n");
 	test_keys_are_named_as_the_web_names_them();
 	test_keys_are_encoded_by_the_terminal_s_modes();
+	test_kitty_keyboard_protocol_takes_the_three_keys();
 	test_the_grid_follows_the_display_s_font();
 	test_the_menu_and_the_shortcuts_set_the_settings();
 	test_the_menu_is_sent_as_the_settings_are();

@@ -177,10 +177,12 @@ def test_keys_are_encoded_as_xterm_does_and_by_the_modes_of_the_terminal(t):
         (dict(key="Tab", code="Tab", shift=True), "^[[Z"),
         (dict(key="a", code="KeyA", text="a", alt=True), "^[a"),
         (dict(key="a", code="KeyA", control=True), "^A"),
-        # Ghostty encodes these as Kitty does, as CSI u, so that a
-        # program can tell them from Control and A, and from Escape.
+        # Ghostty encodes this as Kitty does, as CSI u, so that a
+        # program can tell it from Control and A.
         (dict(key="A", code="KeyA", control=True, shift=True), "^[[97;6u"),
-        (dict(key="[", code="BracketLeft", control=True), "^[[91;5u"),
+        # Control and [ is Escape, as in xterm and st: the Escape of an
+        # iPad's keyboard, which has no Escape key.
+        (dict(key="[", code="BracketLeft", control=True), "^["),
         (dict(key=" ", code="Space", control=True), "^@"),
         (dict(key="x", code="KeyX", control=True, alt=True), "^[^X"),
         # Keys that enter nothing.
@@ -208,15 +210,32 @@ def test_keys_are_encoded_as_xterm_does_and_by_the_modes_of_the_terminal(t):
     t.key("Home", code="Home")
     t.key("Enter", code="Enter")
     t.wait(lambda: t.screen()[-2:] == ["^[OA^[OH", "^[OA^[OH"], "the keys of application cursor mode")
+    # Control and I and Control and M are Tab and CR, as in xterm: cat
+    # shows the Tab, and the CR ends the line, as Enter does.
+    t.key("d", code="KeyD", control=True)
+    t.wait(lambda: prompt_is_last(t), "a prompt")
+    t.line("cat -vT")
+    t.settle(0.3)
+    t.key("[", code="BracketLeft", control=True)
+    t.key("i", code="KeyI", control=True)
+    t.key("m", code="KeyM", control=True)
+    # cat prints the line only once the CR ends it.
+    t.wait(lambda: "^[^I" in t.screen(), "Control and I as Tab, and Control and M as CR")
     # The Kitty keyboard protocol, which a program asks for: a key is
-    # CSI code u, and Escape is not a bare ESC.
+    # CSI code u, Escape is not a bare ESC, and Control and [, I, and M
+    # are CSI u too, as Ghostty sends them, since the program reads them.
     t.key("d", code="KeyD", control=True)
     t.wait(lambda: prompt_is_last(t), "a prompt")
     t.line(r"printf '\033[>1u'; cat -v")
     t.settle(0.3)
     t.key("Escape", code="Escape")
     t.key("c", code="KeyC", control=True)
-    t.wait(lambda: "^[[27u^[[99;5u" in t.text(), "the keys of the Kitty keyboard protocol")
+    t.key("[", code="BracketLeft", control=True)
+    t.key("i", code="KeyI", control=True)
+    t.key("m", code="KeyM", control=True)
+    t.key("A", code="KeyA", control=True, shift=True)
+    t.wait(lambda: "^[[27u^[[99;5u^[[91;5u^[[105;5u^[[109;5u^[[97;6u" in t.text(),
+           "the keys of the Kitty keyboard protocol")
 
 
 def test_colors_and_attributes_are_runs(t):
