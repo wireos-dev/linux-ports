@@ -467,6 +467,121 @@ def test_full_screen_programs_draw_and_restore_the_screen(t):
         raise AssertionError(f"{len(t.scene.layers)} layers are left, of {layers}")
 
 
+def test_the_wheel_scrolls_back_through_the_scrollback(t):
+    t.wait_text(PROMPT)
+    t.line("seq 1 500")
+    t.wait(lambda: prompt_is_last(t) and t.screen()[-2] == "500", "the end of seq")
+    t.settle()
+    equal(t.cursor(), (len(PROMPT) + 1, 23))
+    # A line at a time: one row comes in, and the rest move with the
+    # content.
+    costs = []
+    for i in range(10):
+        before = len(t.sizes)
+        t.wheel(-1)
+        t.wait(lambda: t.screen()[-1] == str(500 - i), f"line {500 - i} at the bottom")
+        t.settle(0.05)
+        costs.append(sum(t.sizes[before:]))
+    measured["a line scrolled back by the wheel, median"] = statistics.median(costs)
+    if statistics.median(costs) > 200:
+        raise AssertionError(f"scrolling back cost {costs}")
+    equal(t.screen(), [str(i) for i in range(468, 492)])
+    # Scrolled back, the cursor is not on the screen.
+    equal(t.cursor(), None)
+    # Pixels, as a trackpad sends them: a row is the row's height, and
+    # what is less is kept for the next turn.
+    t.wheel(-t.cell[1] * 2.5, mode="PIXEL")
+    t.wait(lambda: t.screen()[0] == "466", "two rows back")
+    t.wheel(-t.cell[1] * 0.5, mode="PIXEL")
+    t.wait(lambda: t.screen()[0] == "465", "the half rows")
+    # Output does not move the screen while it is scrolled back.
+    t.line("echo typed while scrolled")
+    t.wait(lambda: prompt_is_last(t), "the bottom again, at a key")
+    t.wait_text("typed while scrolled")
+    # The top of the scrollback is as far as it goes.
+    t.wheel(-100000)
+    t.wait(lambda: t.screen()[:2] == [PROMPT + " seq 1 500", "1"], "the top of the scrollback")
+    t.wheel(100000)
+    t.wait(lambda: prompt_is_last(t), "the bottom")
+
+
+def test_the_wheel_is_the_cursor_keys_in_the_alternate_screen(t):
+    t.wait_text(PROMPT)
+    t.line("seq 1 200 | less")
+    t.wait(lambda: t.screen()[0] == "1" and t.screen()[-1] == ":", "less")
+    t.wheel(3)
+    t.wait(lambda: t.screen()[0] == "4", "less three lines down")
+    t.wheel(-t.cell[1], mode="PIXEL")
+    t.wait(lambda: t.screen()[0] == "3", "less a line up")
+    t.type("q")
+    t.wait(lambda: prompt_is_last(t), "the shell's screen")
+
+
+def test_a_program_that_asks_gets_mouse_reports(t):
+    t.wait_text(PROMPT)
+    # A program asks for button tracking in SGR, and prints what it reads.
+    t.line(r"printf '\033[?1002h\033[?1006h'; stty -echo; cat -v")
+    t.settle(0.3)
+    t.click(2, 3)
+    t.pointer("BUTTON_DOWN", 5, 1, button=2, buttons=4)
+    t.pointer("BUTTON_UP", 5, 1, button=2)
+    t.pointer("DOWN", 0, 0, buttons=1, control=True)
+    t.pointer("MOVE", 1, 0, buttons=1, control=True)
+    t.pointer("UP", 1, 0, control=True)
+    t.wheel(-1)
+    t.wheel(2, col=7, row=4)
+    t.key("Enter", code="Enter")
+    expected = ("^[[<0;3;4M^[[<0;3;4m^[[<2;6;2M^[[<2;6;2m^[[<16;1;1M^[[<48;2;1M^[[<16;2;1m"
+                "^[[<64;1;1M^[[<65;8;5M^[[<65;8;5M")
+    t.wait(lambda: expected in t.text(), "the reports")
+    # Shift is the user's: it selects, and the program is told nothing.
+    t.drag((0, 0), (3, 0), shift=True)
+    t.settle(0.3)
+    if not any(run.bg == FOREGROUND for run in t.runs()):
+        raise AssertionError(f"nothing is selected: {t.runs()}")
+    t.key("c", code="KeyC", control=True)
+    t.wait(lambda: prompt_is_last(t), "a prompt")
+    t.line(r"printf '\033[?1002l\033[?1006l'; stty echo")
+    t.wait(lambda: prompt_is_last(t) and len(t.screen()) > 3, "a prompt")
+    if "^[[<" in t.screen()[-2]:
+        raise AssertionError("shift-drag was reported")
+
+
+def test_a_drag_selects_in_the_selection_colors(t):
+    t.wait_text(PROMPT)
+    t.line("echo hello world")
+    t.wait(lambda: prompt_is_last(t) and len(t.screen()) == 3, "the output")
+    t.settle()
+    row = t.row_of("hello world")
+    before = len(t.scene.texts_set)
+    # From the h to the o: the cells' colors swapped, as Ghostty's theme
+    # has no selection colors.
+    t.drag((0, row), (4, row))
+    t.wait(lambda: any(run.bg == FOREGROUND for run in t.runs()), "the selection")
+    selected = [(r.col, r.text, r.fg) for r in t.runs() if r.bg == FOREGROUND]
+    equal(selected, [(0, "hello", BACKGROUND)])
+    # Drawn by colors: no text is sent that a row did not have.
+    if any(text not in ("hello", " world", "world") for text in t.scene.texts_set[before:]):
+        raise AssertionError(f"the selection sent the texts {t.scene.texts_set[before:]}")
+    # The secondary button selects nothing, and a click takes the
+    # selection away.
+    t.pointer("BUTTON_DOWN", 8, row, button=2, buttons=4)
+    t.pointer("BUTTON_UP", 8, row, button=2)
+    t.settle(0.2)
+    equal([r.text for r in t.runs() if r.bg == FOREGROUND], ["hello"])
+    t.click(8, row)
+    t.wait(lambda: not any(run.bg == FOREGROUND for run in t.runs()), "no selection")
+    # A double click selects a word, after the click before has been
+    # let alone long enough not to make it a triple; and a key takes it
+    # away.
+    time.sleep(0.6)
+    t.click(8, row)
+    t.click(8, row)
+    t.wait(lambda: [r.text for r in t.runs() if r.bg == FOREGROUND] == ["world"], "the word")
+    t.type("x")
+    t.wait(lambda: not any(run.bg == FOREGROUND for run in t.runs()), "no selection after a key")
+
+
 def test_the_cursor_takes_the_shape_a_program_asks_for(t):
     t.wait_text(PROMPT)
     t.settle()
@@ -718,6 +833,20 @@ def test_what_the_display_sends_is_not_trusted(t):
     message.pointer.x = 10
     message.pointer.layer_id = 4000000000
     t.send(message)
+    # Buttons that do not go with their phase, and wheels that break a
+    # bound.
+    for phase, button in ((pb.PointerEvent.PHASE_BUTTON_DOWN, 0), (pb.PointerEvent.PHASE_DOWN, 2),
+                          (pb.PointerEvent.PHASE_BUTTON_UP, 40)):
+        message = pb.DisplayToApp()
+        message.pointer.phase = phase
+        message.pointer.button = button
+        t.send(message)
+    for layer, delta, mode in ((0, 1.0, 1), (1, float("nan"), 1), (1, 2e6, 0), (1, 1.0, 7)):
+        message = pb.DisplayToApp()
+        message.wheel.layer_id = layer
+        message.wheel.delta_y = delta
+        message.wheel.delta_mode = mode
+        t.send(message)
     message = pb.DisplayToApp()
     message.gesture.phase = pb.GestureEvent.PHASE_CHANGED
     message.gesture.value = 0.5

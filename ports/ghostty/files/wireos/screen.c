@@ -21,6 +21,9 @@
  * the display draws them from. With a display that draws box drawing
  * and Braille to a cell's edges, a cell is as tall as a row, so that
  * lines and graphs meet across rows.
+ *
+ * The selection is drawn in the colors of its cells: the theme's
+ * selection colors, or else the cell's colors swapped, as Ghostty does.
  */
 #include <math.h>
 #include <stdlib.h>
@@ -103,6 +106,8 @@ static struct {
 	Cursor cursor, sentcursor;
 	int cursor_text_set;  /* the theme's color of the text under a block cursor */
 	uint32_t cursor_text;
+	int selection_bg_set, selection_fg_set;  /* the theme's selection colors */
+	uint32_t selection_bg, selection_fg;
 	int redraw;           /* every row is to be compared */
 } s;
 
@@ -273,6 +278,10 @@ theme_apply(GhosttyTerminal terminal, const ThemeColors *theme)
 	 * is the background's, unless the theme names one. */
 	s.cursor_text_set = (theme->has & THEME_CURSOR_TEXT) != 0;
 	s.cursor_text = theme->cursor_text;
+	s.selection_bg_set = (theme->has & THEME_SELECTION_BACKGROUND) != 0;
+	s.selection_bg = theme->selection_background;
+	s.selection_fg_set = (theme->has & THEME_SELECTION_FOREGROUND) != 0;
+	s.selection_fg = theme->selection_foreground;
 }
 
 void
@@ -539,23 +548,42 @@ lookof(Look *k)
 	k->line = stylecolor(style.underline_color, fg);
 }
 
+/* A selected cell's colors: the theme's, or the cell's swapped. */
+static void
+selected(Look *k)
+{
+	uint32_t fg = k->fg;
+
+	k->fg = s.selection_fg_set ? s.selection_fg : k->bg;
+	k->bg = s.selection_bg_set ? s.selection_bg : fg;
+}
+
 /* Collects the items of the row the iterator is at into fresh. The cell
  * at column cx is copied to *under, for the cursor, if under is given. */
 static void
 collect(int cx, Look *under)
 {
+	GhosttyRenderStateRowSelection sel;
 	Look k;
-	int x, space, alone, hasbg, join, deco;
+	int x, space, alone, hasbg, join, deco, from = -1, to = -1;
 
 	nfresh = 0;
 	freshlen = 0;
 	cur.open = 0;
 	if (ghostty_render_state_row_get(s.rows, GHOSTTY_RENDER_STATE_ROW_DATA_CELLS, &s.cells) != GHOSTTY_SUCCESS)
 		return;
+	memset(&sel, 0, sizeof(sel));
+	sel.size = sizeof(sel);
+	if (ghostty_render_state_row_get(s.rows, GHOSTTY_RENDER_STATE_ROW_DATA_SELECTION, &sel) == GHOSTTY_SUCCESS) {
+		from = sel.start_x;
+		to = sel.end_x;
+	}
 	for (x = 0; x < s.g.cols && ghostty_render_state_row_cells_next(s.cells); x++) {
 		lookof(&k);
 		if (x == cx && under)
 			*under = k;
+		if (x >= from && x <= to)
+			selected(&k);
 		if (k.width == 0)
 			continue;
 		if (x + k.width > s.g.cols)
