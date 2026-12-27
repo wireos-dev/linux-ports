@@ -250,11 +250,12 @@ compiler.
 This is what the launcher service has to do to start the app of
 `out/images/NAME`. `tests/run-image.sh` does exactly this, and the
 image tests start `st` with it. The arguments are those of
-`crates/wireos-launcher/src/sandbox.rs` today, with three changes.
+`crates/wireos-launcher/src/sandbox.rs` today, with five changes.
 
 ```sh
 bwrap \
     --unshare-all --unshare-user \
+    --hostname wireos \
     --uid UID --gid GID \
     --disable-userns \
     --cap-drop ALL \
@@ -264,16 +265,19 @@ bwrap \
     --ro-bind DIR/rootfs / \
     --proc /proc --dev /dev \
     --remount-ro /dev \
+    --size BYTES --tmpfs HOME \
     --chdir / -- PROGRAM
 ```
 
 `DIR` is `out/images/NAME`, made absolute and resolved, and `UID`,
-`GID`, and `PROGRAM` are `uid`, `gid`, and `program` of
-`DIR/manifest.toml`.
+`GID`, `HOME`, and `PROGRAM` are `uid`, `gid`, `home`, and `program` of
+`DIR/manifest.toml`. `BYTES` is the launcher service's to choose;
+`tests/run-image.sh` uses 32 MiB.
 
 **What stays:** the namespaces for users, processes, the network, IPC,
 host names, and cgroups; no namespaces inside; no capability; the app
-ends with the launcher service; no terminal; an empty environment;
+ends with the launcher service; no controlling terminal; an empty
+environment;
 `/proc` and `/dev` of the sandbox's own; standard input is the socket
 to the launcher service, and no other descriptor is passed.
 
@@ -294,6 +298,21 @@ to the launcher service, and no other descriptor is passed.
    `/etc/passwd` on every machine. bubblewrap allows `--uid` with
    `--unshare-user` and `--disable-userns`, without privilege.
 
+4. `--size BYTES --tmpfs HOME` is new: the home directory of the app
+   is a tmpfs of at most `BYTES`, empty at each start and gone at the
+   end. It is all that the app can write. A terminal is of little use
+   without it: a shell keeps its history there, an editor its file,
+   and `TMPDIR` can name it. A write beyond the limit fails with
+   `ENOSPC`, which a test verifies. The pages are memory of the
+   machine, counted to no cgroup, since the sandbox sets none up:
+   `BYTES` for each open app is what this costs at most. Once a user
+   has storage, `--bind STORAGE HOME` takes its place.
+5. `--hostname wireos` is new. `--unshare-all` gives the app a UTS
+   namespace of its own, and the namespace starts as a copy: without
+   this argument `hostname`, `uname -n`, and a shell's prompt show the
+   name of the machine that runs the launcher service. Today's
+   sandbox has this leak; no app showed it before a shell was one.
+
 `--remount-ro /` is no longer needed, since `/` is a read-only bind
 mount and not bubblewrap's tmpfs; it does no harm. `/proc` and `/dev`
 exist in the image as empty directories to mount on.
@@ -306,9 +325,8 @@ exist in the image as empty directories to mount on.
 | `/dev/ptmx` and `/dev/pts` | `--dev /dev`, as today |
 | A shell | The base image: `/bin/sh` is dash, and bash is there |
 | terminfo `st-256color` | The port's recipe compiles `st.info` with `tic` into `/usr/share/terminfo` |
-| `HOME` | `/home/app` exists in the image, read-only. `st` sets `HOME`, `USER`, `SHELL`, and `TERM` for the shell from the passwd entry, so `--clearenv` can stay |
-| A writable `HOME` | Not in the contract. The launcher service adds `--size BYTES --tmpfs /home/app` for a home in memory with a limit, which was tried and refuses a write beyond the limit, or `--bind STORAGE /home/app` once a user has storage. Today's sandbox has nothing writable on purpose: a tmpfs is memory |
-| `PATH` | Not set. dash and bash fall back to a default that has `/usr/bin`. The launcher service may add `--setenv PATH /usr/bin` |
+| A writable `HOME` | `--size BYTES --tmpfs HOME`, as above, on `/home/app` of the image |
+| An environment | None is given, so `--clearenv` stays: the app sets what its children need. `st` sets `HOME`, `USER`, `LOGNAME`, and `SHELL` from the passwd entry, `TERM`, and for want of anything inherited `PATH`, `LANG=C.UTF-8`, and `TMPDIR`, which is the home directory, since `/tmp` is read-only |
 
 ### What WireOS must change
 

@@ -45,9 +45,17 @@ images_st_is_compiled_exported_and_run() {
     must_equal "$(run_in "$image" /usr/bin/env)" "PWD=/"
     must_equal "$(run_in "$image" /bin/sh -c 'wc -l < /proc/net/dev')" 3
     local place
-    for place in /x /home/app/x /tmp/x /usr/bin/st /dev/x; do
+    for place in /x /tmp/x /usr/bin/st /dev/x /dev/shm/x /home/x; do
         ! run_in "$image" /bin/sh -c "echo data 2> /dev/null > $place" || fail "$place was written"
     done
+    # But for its home, which is in memory, empty at each start, and
+    # has a limit.
+    must_equal "$(run_in "$image" /bin/sh -c 'echo data > /home/app/x && cat /home/app/x')" data
+    must_equal "$(run_in "$image" /bin/ls -A /home/app)" ""
+    ! IMAGE_HOME_BYTES=1048576 run_in "$image" /bin/sh -c 'head -c 2097152 /dev/zero 2> /dev/null > /home/app/x' ||
+        fail "the home took more than its limit"
+    # The name of the machine is not the sandbox's.
+    must_equal "$(run_in "$image" /bin/hostname)" wireos
     ! run_in "$image" /bin/sh -c "test -e '$real_home'" || fail "the home of the user is in the sandbox"
 
     # No file asks for a privilege, and none is a device.
