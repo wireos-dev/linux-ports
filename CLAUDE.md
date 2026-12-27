@@ -49,10 +49,11 @@ a port; read it first.
   and ViewWire's `proto/` as `VIEWWIRE_PROTO_DIR`: of the checkout
   that `VIEWWIRE_DIR` names, or else of `../viewwire`.
 - A port's own C is C99, compiled with `-Wall -Wextra -Werror`, and
-  treats what the display sends as untrusted. `st`'s recipe builds it
-  a second time with AddressSanitizer and UBSan, and the image tests
-  run the terminal under both builds.
-- `tests/st/` is the display that the image tests drive `st` with, in
+  treats what the display sends as untrusted. The recipes of `st` and
+  `ghostty` build it a second time with AddressSanitizer and UBSan,
+  and the image tests run the terminal under both builds.
+- `tests/st/` is the display that the image tests drive `st` and
+  `ghostty` with (`tests/ghostty/` holds ghostty's own tests), in
   Python, run with `uv run --with protobuf --with grpcio-tools`: never
   a virtual environment, never `pip`. It decodes with Python's
   protobuf, not with the C under test, and enforces the protocol's
@@ -113,8 +114,11 @@ a port; read it first.
   `commit` and `sha256`.
 - The network is used for two things only: the source, by `fetch`,
   `new`, and `rebase`; and Debian's packages, by `image`. `all` does
-  both where they are not done. `scripts/check.sh` never uses it,
-  unless it is given `--images`. A build recipe does not use it either:
+  both where they are not done. A build image may download a tool
+  that Debian does not have, pinned by its SHA-256 in the
+  `Containerfile` and verified there: ghostty's Zig and Zig packages,
+  which is proposed in WireOS's `docs/ports.md` and not yet decided.
+  `scripts/check.sh` never uses it, unless it is given `--images`. A build recipe does not use it either:
   it runs under `podman run --network=none`, and writes only to its
   build directory and to `OUT`. Keep `--network=none` on every
   container that is started; a test verifies it.

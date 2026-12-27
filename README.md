@@ -13,9 +13,10 @@ app: one that sends a scene graph to the display, not pixels.
 
 | Port | Upstream | State |
 |---|---|---|
-| [st](ports/st/README.md) | [st](https://st.suckless.org), a terminal emulator that uses no toolkit | A ViewWire app: a front end of layers in place of the X11 one, and a shell in the app's sandbox. No selection, clipboard, or pointer yet. WireOS starts it as its Terminal |
+| [ghostty](ports/ghostty/README.md) | [Ghostty](https://ghostty.org)'s terminal core, libghostty-vt | A ViewWire app: libghostty-vt under a front end of layers of the port's own, in place of Ghostty's GTK app and OpenGL renderer, and a shell in the app's sandbox. No selection, clipboard, pointer, or scrolling back yet. WireOS starts it as its Terminal |
+| [st](ports/st/README.md) | [st](https://st.suckless.org), a terminal emulator that uses no toolkit | A ViewWire app: a front end of layers in place of the X11 one, and a shell in the app's sandbox. No selection, clipboard, or pointer yet. Kept as the reference port |
 
-GTK 4 and then [Ghostty](https://ghostty.org) are to follow.
+GTK 4 is to follow.
 
 ## Layout
 
@@ -50,7 +51,7 @@ The rest is the mechanism:
 | `base/` | The base image that the images of every port start from: `base.toml` pins Debian by the digest of its image and by the time of its snapshot, and `Containerfile` builds it |
 | `scripts/rootfs.sh` | Makes a root file system in a directory of an image's archive; `scripts/port.sh build` calls it |
 | `scripts/build.sh [--force] DIR [NAME...]`, `scripts/check.sh`, `scripts/clean.sh`, `scripts/set-version.sh VERSION` | What WireOS builds, checks, and cleans every repository through, and gives it the version of the system with. Of this repository it also calls `scripts/build.sh --list DIR`, and `scripts/port.sh unsaved` before it removes its `out/` |
-| `tests/` | The tests of `scripts/port.sh`, which `scripts/check.sh` runs. They use git repositories made on the spot as upstreams, and no network. The image tests, which build images with podman and use the network, are run by `scripts/check.sh --images` only; `tests/st/` is the display that they test the terminal with, in Python |
+| `tests/` | The tests of `scripts/port.sh`, which `scripts/check.sh` runs. They use git repositories made on the spot as upstreams, and no network. The image tests, which build images with podman and use the network, are run by `scripts/check.sh --images` only; `tests/st/` is the display that they test both terminals with, in Python, and `tests/ghostty/` the tests of ghostty |
 | `docs/images.md` | The container images: their layout, what they share, and what the launcher service of WireOS does with one |
 | `VERSION` | The version of the system, as every repository of WireOS carries it. It is not the version of any port |
 
@@ -153,7 +154,9 @@ scripts/port.sh patch st     # the branch "port": patches/, then files/
 Two steps use the network, and no other: fetching the source, which is
 `fetch` here, and `rebase` and `new` below, which fetch a commit too;
 and building the images, which is `image`, and downloads Debian's
-packages. `fetch` fetches the one
+packages, and, for a port whose build image needs a tool Debian does
+not have, that tool, pinned by its SHA-256 in the `Containerfile`:
+ghostty downloads Zig and the Zig packages of libghostty-vt so. `fetch` fetches the one
 commit where the server gives a commit by its hash, and every branch
 and tag where it does not; it verifies that it has exactly that commit
 and that the SHA-256 is the one in `port.toml`, and leaves no `source/`

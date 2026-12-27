@@ -64,7 +64,7 @@ recipes; `image --force` builds all three without the cache.
 | Step | Network |
 |---|---|
 | `fetch`, `new`, `rebase` | The upstream's git repository |
-| `image` | The registry, for Debian's image, once; `snapshot.debian.org`, for packages |
+| `image` | The registry, for Debian's image, once; `snapshot.debian.org`, for packages; and what a port's build stage downloads, pinned by SHA-256: ghostty's Zig and Zig packages |
 | `build`: the recipe, in the build image | None: `podman run --network=none` |
 | `build`: the export | None: every container is created with `--network=none` |
 | Starting the app | None: the sandbox has no network |

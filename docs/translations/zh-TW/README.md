@@ -14,9 +14,10 @@ graph 而不是像素給 display 的 app。
 
 | Port | Upstream | 狀態 |
 |---|---|---|
-| [st](../../../ports/st/README.md) | [st](https://st.suckless.org)，一個不使用 toolkit 的終端機模擬器 | 已是 ViewWire app：以 layer 組成的 front end 取代 X11 的 front end，並在 app 的 sandbox 中執行 shell。尚無選取、剪貼簿和指標。WireOS 把它當作 Terminal 啟動 |
+| [ghostty](../../../ports/ghostty/README.md) | [Ghostty](https://ghostty.org) 的終端機核心 libghostty-vt | 已是 ViewWire app：libghostty-vt 加上這個 port 自己以 layer 組成的 front end，取代 Ghostty 的 GTK app 和 OpenGL renderer，並在 app 的 sandbox 中執行 shell。尚無選取、剪貼簿、指標和向上捲動。WireOS 把它當作 Terminal 啟動 |
+| [st](../../../ports/st/README.md) | [st](https://st.suckless.org)，一個不使用 toolkit 的終端機模擬器 | 已是 ViewWire app：以 layer 組成的 front end 取代 X11 的 front end，並在 app 的 sandbox 中執行 shell。尚無選取、剪貼簿和指標。保留作為參考用的 port |
 
-之後是 GTK 4，再來是 [Ghostty](https://ghostty.org)。
+之後是 GTK 4。
 
 ## 目錄結構
 
@@ -47,7 +48,7 @@ registry 和 `scripts/make-ports.sh linux-ports/st` 中都這樣稱呼它，為�
 | `base/` | 每個 port 的 image 共同的 base image：`base.toml` 以 image 的 digest 和 snapshot 的時間固定 Debian 的版本，`Containerfile` 用來建置它 |
 | `scripts/rootfs.sh` | 把 image 的封存檔做成目錄中的 root file system；由 `scripts/port.sh build` 呼叫 |
 | `scripts/build.sh [--force] DIR [NAME...]`、`scripts/check.sh`、`scripts/clean.sh`、`scripts/set-version.sh VERSION` | WireOS 用來建置、檢查、清理每個 repository，並賦予它系統版本的四個 script。對這個 repository，WireOS 還會呼叫 `scripts/build.sh --list DIR`，並在移除自己的 `out/` 之前呼叫 `scripts/port.sh unsaved` |
-| `tests/` | `scripts/port.sh` 的測試，由 `scripts/check.sh` 執行。測試以當場建立的 git repository 作為 upstream，不使用網路。image 測試會用 podman 建置 image 並使用網路，只有 `scripts/check.sh --images` 才會執行；`tests/st/` 是這些測試用來測試終端機的 display，以 Python 撰寫 |
+| `tests/` | `scripts/port.sh` 的測試，由 `scripts/check.sh` 執行。測試以當場建立的 git repository 作為 upstream，不使用網路。image 測試會用 podman 建置 image 並使用網路，只有 `scripts/check.sh --images` 才會執行；`tests/st/` 是這些測試用來測試兩個終端機的 display，以 Python 撰寫，`tests/ghostty/` 是 ghostty 的測試 |
 | `docs/images.md` | container image：目錄結構、共用的部分，以及 WireOS 的 launcher service 如何使用 image |
 | `VERSION` | 系統的版本，WireOS 的每個 repository 都帶有。它不是任何 port 的版本 |
 
@@ -141,7 +142,9 @@ scripts/port.sh patch st     # branch "port"：先 patches/，再 files/
 
 只有兩個步驟使用網路：抓取原始碼，也就是這裡的 `fetch`，以及下文的
 `rebase` 和 `new`，它們也會抓取 commit；以及建置 image，也就是 `image`，
-它會下載 Debian 的套件。伺服器允許以 hash 取得 commit 時，`fetch` 只抓取
+它會下載 Debian 的套件；若某個 port 的 build image 需要 Debian 沒有的工具，
+也會下載那個工具，並以 `Containerfile` 中的 SHA-256 固定：ghostty 就是這樣
+下載 Zig 和 libghostty-vt 的 Zig 套件。伺服器允許以 hash 取得 commit 時，`fetch` 只抓取
 那一個 commit，否則抓取所有 branch 和 tag；它會驗證拿到的確實是那個
 commit，而且 SHA-256 與 `port.toml` 中的相同，只要有一項不成立，就不會留下
 `source/`。

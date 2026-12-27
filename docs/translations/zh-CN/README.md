@@ -14,9 +14,10 @@ upstream 仓库和 commit，并存放 patch 以及新增的文件，让该软件
 
 | Port | Upstream | 状态 |
 |---|---|---|
-| [st](../../../ports/st/README.md) | [st](https://st.suckless.org)，一个不使用 toolkit 的终端模拟器 | 已是 ViewWire app：用 layer 组成的 front end 取代 X11 的 front end，并在 app 的 sandbox 中运行 shell。尚无选择、剪贴板和指针。WireOS 把它作为 Terminal 启动 |
+| [ghostty](../../../ports/ghostty/README.md) | [Ghostty](https://ghostty.org) 的终端核心 libghostty-vt | 已是 ViewWire app：libghostty-vt 加上这个 port 自己用 layer 组成的 front end，取代 Ghostty 的 GTK app 和 OpenGL renderer，并在 app 的 sandbox 中运行 shell。尚无选择、剪贴板、指针和向上滚动。WireOS 把它作为 Terminal 启动 |
+| [st](../../../ports/st/README.md) | [st](https://st.suckless.org)，一个不使用 toolkit 的终端模拟器 | 已是 ViewWire app：用 layer 组成的 front end 取代 X11 的 front end，并在 app 的 sandbox 中运行 shell。尚无选择、剪贴板和指针。保留作为参考用的 port |
 
-之后是 GTK 4，然后是 [Ghostty](https://ghostty.org)。
+之后是 GTK 4。
 
 ## 目录结构
 
@@ -47,7 +48,7 @@ ports 那样的分类（`x11/st`）留出空间，目前还没有使用分类。
 | `base/` | 每个 port 的 image 共用的 base image：`base.toml` 用 image 的 digest 和 snapshot 的时间固定 Debian 的版本，`Containerfile` 用来构建它 |
 | `scripts/rootfs.sh` | 把 image 的归档文件做成目录中的 root file system；由 `scripts/port.sh build` 调用 |
 | `scripts/build.sh [--force] DIR [NAME...]`、`scripts/check.sh`、`scripts/clean.sh`、`scripts/set-version.sh VERSION` | WireOS 用来构建、检查、清理每个仓库，并赋予它系统版本的四个脚本。对这个仓库，WireOS 还会调用 `scripts/build.sh --list DIR`，并在删除自己的 `out/` 之前调用 `scripts/port.sh unsaved` |
-| `tests/` | `scripts/port.sh` 的测试，由 `scripts/check.sh` 运行。测试以当场创建的 git 仓库作为 upstream，不使用网络。image 测试会用 podman 构建 image 并使用网络，只有 `scripts/check.sh --images` 才会运行；`tests/st/` 是这些测试用来测试终端的 display，用 Python 编写 |
+| `tests/` | `scripts/port.sh` 的测试，由 `scripts/check.sh` 运行。测试以当场创建的 git 仓库作为 upstream，不使用网络。image 测试会用 podman 构建 image 并使用网络，只有 `scripts/check.sh --images` 才会运行；`tests/st/` 是这些测试用来测试两个终端的 display，用 Python 编写，`tests/ghostty/` 是 ghostty 的测试 |
 | `docs/images.md` | container image：目录结构、共享的部分，以及 WireOS 的 launcher service 如何使用 image |
 | `VERSION` | 系统的版本，WireOS 的每个仓库都带有。它不是任何 port 的版本 |
 
@@ -140,7 +141,9 @@ scripts/port.sh patch st     # branch "port"：先 patches/，再 files/
 
 只有两个步骤使用网络：获取源代码，也就是这里的 `fetch`，以及下文的
 `rebase` 和 `new`，它们也会获取 commit；以及构建 image，也就是 `image`，
-它会下载 Debian 的软件包。服务器允许按 hash 获取 commit 时，`fetch` 只获取
+它会下载 Debian 的软件包；如果某个 port 的 build image 需要 Debian 没有的工具，
+也会下载那个工具，并用 `Containerfile` 中的 SHA-256 固定：ghostty 就是这样
+下载 Zig 和 libghostty-vt 的 Zig 软件包。服务器允许按 hash 获取 commit 时，`fetch` 只获取
 那一个 commit，否则获取所有 branch 和 tag；它会验证拿到的确实是那个
 commit，而且 SHA-256 与 `port.toml` 中的相同，只要有一项不成立，就不会留下
 `source/`。
