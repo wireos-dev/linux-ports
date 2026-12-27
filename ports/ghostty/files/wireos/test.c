@@ -1,11 +1,13 @@
 /*
  * The tests of what the front end works out without a display or a
- * shell: the keys' names and sequences, the grid, and the settings. Run by "make
- * check"; the image tests of linux-ports test the rest.
+ * shell: the keys' names and sequences, the grid, the settings, and the
+ * theme files. Run by "make check"; the image tests of linux-ports test
+ * the rest.
  */
 #include <stdarg.h>
 #include <stdio.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #include <stdlib.h>
 #include <string.h>
@@ -292,6 +294,241 @@ test_the_menu_is_sent_as_the_settings_are(void)
 	ws_free(&ch);
 }
 
+/* A theme file as the archive has them, Dracula's. */
+static const char dracula[] =
+	"palette = 0=#21222c\n"
+	"palette = 1=#ff5555\n"
+	"palette = 15=#ffffff\n"
+	"background = #282a36\n"
+	"foreground = #f8f8f2\n"
+	"cursor-color = #f8f8f2\n"
+	"cursor-text = #282a36\n"
+	"selection-background = #44475a\n"
+	"selection-foreground = #ffffff\n";
+
+/* A directory of theme files, made in the build directory, which is
+ * writable where the image's file system is not. */
+static char themes_dir[] = "themes-XXXXXX";
+
+static void
+write_file(const char *name, const char *text, size_t len)
+{
+	char path[256];
+	FILE *f;
+
+	snprintf(path, sizeof(path), "%s/%s", themes_dir, name);
+	if (!(f = fopen(path, "w")) || fwrite(text, 1, len, f) != len || fclose(f))
+		die("cannot write %s\n", path);
+}
+
+static void
+write_text(const char *name, const char *text)
+{
+	write_file(name, text, strlen(text));
+}
+
+static void
+make_themes(void)
+{
+	char path[256], *huge;
+
+	if (!mkdtemp(themes_dir))
+		die("cannot make a directory for themes\n");
+	write_file("Dracula", dracula, strlen(dracula));
+	write_text("Nord", "background = #2e3440\npalette = 4=#81a1c1\n");
+	write_text("Alpha", "foreground = #abc\n");
+	write_text("beta", "\x01\xff garbage = = =\n#\n");
+	write_text("Zeta", "background=000000");
+	/* What is not listed: hidden, a control character, a link, a
+	 * directory, too large, and a name too long for a label. */
+	write_file(".hidden", dracula, strlen(dracula));
+	write_file("Bad\x01Name", dracula, strlen(dracula));
+	write_file("Long Name Long Name Long Name Long Name Long Nam", dracula, strlen(dracula));
+	snprintf(path, sizeof(path), "%s/Link", themes_dir);
+	if (symlink("Dracula", path) < 0)
+		die("cannot make a link\n");
+	snprintf(path, sizeof(path), "%s/Dir", themes_dir);
+	if (mkdir(path, 0700) < 0)
+		die("cannot make a directory\n");
+	if (!(huge = calloc(1, THEME_FILE_MAX + 1)))
+		die("out of memory\n");
+	memset(huge, '\n', THEME_FILE_MAX + 1);
+	write_file("Huge", huge, THEME_FILE_MAX + 1);
+	free(huge);
+}
+
+static void
+remove_themes(void)
+{
+	static const char *const names[] = {
+		"Dracula", "Nord", "Alpha", "beta", "Zeta", ".hidden", "Bad\x01Name",
+		"Long Name Long Name Long Name Long Name Long Nam", "Link", "Dir", "Huge",
+	};
+	char path[256];
+	size_t i;
+
+	for (i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
+		snprintf(path, sizeof(path), "%s/%s", themes_dir, names[i]);
+		CHECK(remove(path) == 0);
+	}
+	CHECK(rmdir(themes_dir) == 0);
+}
+
+/* Parses text from a buffer of exactly its length, with no NUL after
+ * it, so that AddressSanitizer sees a read past its end. */
+static int
+parse(const char *text, size_t len, ThemeColors *colors)
+{
+	char *copy = malloc(len ? len : 1);
+	int n;
+
+	if (!copy)
+		die("out of memory\n");
+	memcpy(copy, text, len);
+	n = theme_parse(copy, len, colors);
+	free(copy);
+	return n;
+}
+
+static void
+test_theme_files_are_parsed(void)
+{
+	static const char odd[] =
+		"# a comment = #ffffff\r\n"
+		"  background   =   \"#ABCDEF\"  \r\n"
+		"foreground=123\n"
+		"cursor-color = cell-foreground\n"
+		"unknown-key = #ffffff\n"
+		"palette = 255=#010203\n"
+		"palette = 256=#ffffff\n"
+		"palette = -1=#ffffff\n"
+		"palette = 1=\n"
+		"palette = =#ffffff\n"
+		"palette = 0001=#ffffff\n"
+		"palette 2=#ffffff\n"
+		"palette = 3=#12345\n"
+		"palette = 4=#1234567\n"
+		"palette = 5=#gggggg\n"
+		"= #ffffff\n"
+		"selection-foreground\n"
+		"palette = 7=#070707";
+	char line[THEME_LINE_MAX + 40];
+	ThemeColors c;
+	int i, set;
+
+	CHECK(parse(dracula, strlen(dracula), &c) == 9);
+	CHECK(c.has == (THEME_BACKGROUND | THEME_FOREGROUND | THEME_CURSOR | THEME_CURSOR_TEXT |
+	                THEME_SELECTION_BACKGROUND | THEME_SELECTION_FOREGROUND));
+	CHECK(c.background == 0x282a36 && c.foreground == 0xf8f8f2 && c.cursor == 0xf8f8f2);
+	CHECK(c.cursor_text == 0x282a36 && c.selection_background == 0x44475a);
+	CHECK(c.palette_set[0] && c.palette[0] == 0x21222c && c.palette_set[15] && c.palette[15] == 0xffffff);
+	for (set = 0, i = 0; i < 256; i++)
+		set += c.palette_set[i];
+	CHECK(set == 3);
+
+	/* Quotes, spaces, CRLF, #rgb, a last line with no newline; the
+	 * rest is passed over. */
+	CHECK(parse(odd, strlen(odd), &c) == 4);
+	CHECK(c.has == (THEME_BACKGROUND | THEME_FOREGROUND));
+	CHECK(c.background == 0xabcdef && c.foreground == 0x112233);
+	CHECK(c.palette_set[255] && c.palette[255] == 0x010203);
+	CHECK(c.palette_set[7] && c.palette[7] == 0x070707);
+	for (set = 0, i = 0; i < 256; i++)
+		set += c.palette_set[i];
+	CHECK(set == 2);
+
+	/* Nothing, a NUL in a line, and a line too long. */
+	CHECK(parse("", 0, &c) == 0 && c.has == 0);
+	CHECK(parse("background = #000000\0\nforeground = #111111\n", 43, &c) == 1);
+	CHECK(c.has == THEME_FOREGROUND && c.foreground == 0x111111);
+	memset(line, ' ', sizeof(line));
+	memcpy(line + sizeof(line) - 21, "background = #000000", 20);
+	line[sizeof(line) - 1] = '\n';
+	CHECK(parse(line, sizeof(line), &c) == 0);
+}
+
+/* Every prefix of a theme file, and random bytes: nothing is read past
+ * the end, nothing crashes, and at most what is there is taken. */
+static void
+test_theme_parsing_is_bounded(void)
+{
+	char bytes[512];
+	ThemeColors c;
+	size_t n;
+	unsigned seed = 1;
+	int round, i;
+
+	for (n = 0; n <= strlen(dracula); n++)
+		CHECK(parse(dracula, n, &c) <= 9);
+	for (round = 0; round < 2000; round++) {
+		n = (size_t)(round % (int)sizeof(bytes));
+		for (i = 0; i < (int)n; i++) {
+			seed = seed * 1103515245u + 12345u;
+			/* Mostly the bytes a theme file has. */
+			bytes[i] = "#=\n 0123456789abcdefpalettebackground"[(seed >> 16) % 37];
+			if ((seed >> 8) % 13 == 0)
+				bytes[i] = (char)(seed >> 24);
+		}
+		CHECK(parse(bytes, n, &c) >= 0);
+	}
+}
+
+static void
+test_theme_names_must_be_labels(void)
+{
+	CHECK(theme_name_ok("Dracula"));
+	CHECK(theme_name_ok("Dracula+"));
+	CHECK(theme_name_ok("Catppuccin Mocha"));
+	CHECK(theme_name_ok("Condo \xe2\x80\x94 Lost at Sea"));
+	CHECK(theme_name_ok("Long Name Long Name Long Name Long Name Long N"));
+	CHECK(!theme_name_ok("Long Name Long Name Long Name Long Name Long Na"));
+	CHECK(!theme_name_ok(""));
+	CHECK(!theme_name_ok(".hidden"));
+	CHECK(!theme_name_ok("a/b"));
+	CHECK(!theme_name_ok("tab\there"));
+	CHECK(!theme_name_ok("del\x7f"));
+	CHECK(!theme_name_ok("c1 \xc2\x85"));
+	/* Overlong, a surrogate, a lone continuation, a cut sequence. */
+	CHECK(!theme_name_ok("\xc0\xaf"));
+	CHECK(!theme_name_ok("\xed\xa0\x80"));
+	CHECK(!theme_name_ok("\x80"));
+	CHECK(!theme_name_ok("cut \xe2\x80"));
+	CHECK(!theme_name_ok("\xf4\x90\x80\x80"));
+	/* Characters that reorder the text around them. */
+	CHECK(!theme_name_ok("rtl \xe2\x80\x8f"));
+	CHECK(!theme_name_ok("override \xe2\x80\xae"));
+	CHECK(!theme_name_ok("isolate \xe2\x81\xa6"));
+}
+
+static void
+test_theme_files_are_listed_and_read(void)
+{
+	ThemeList list;
+	ThemeColors c;
+
+	CHECK(themes_list(themes_dir, &list) == 0);
+	CHECK(list.n == 5);
+	if (list.n == 5) {
+		/* A to Z, whatever the case. */
+		CHECK(!strcmp(list.names[0], "Alpha") && !strcmp(list.names[1], "beta"));
+		CHECK(!strcmp(list.names[2], "Dracula") && !strcmp(list.names[3], "Nord"));
+		CHECK(!strcmp(list.names[4], "Zeta"));
+	}
+	CHECK(themes_find(&list, "Nord") == 3 && themes_find(&list, "Link") == -1);
+	themes_free(&list);
+	CHECK(themes_list("no-such-directory", &list) == -1 && list.n == 0);
+
+	CHECK(theme_read(themes_dir, "Dracula", &c) == 0 && c.background == 0x282a36);
+	CHECK(theme_read(themes_dir, "beta", &c) == 0 && c.has == 0);
+	CHECK(theme_read(themes_dir, "Zeta", &c) == 0 && c.background == 0);
+	/* Not through a link, not a directory, not too large, no path. */
+	CHECK(theme_read(themes_dir, "Link", &c) == -1 && c.has == 0);
+	CHECK(theme_read(themes_dir, "Dir", &c) == -1);
+	CHECK(theme_read(themes_dir, "Huge", &c) == -1);
+	CHECK(theme_read(themes_dir, "../Dracula", &c) == -1);
+	CHECK(theme_read(themes_dir, "Missing", &c) == -1);
+}
+
 /* A theme sets the terminal's default colors and its palette's first
  * 16, and leaves the 240 after them as libghostty-vt has them. */
 static void
@@ -323,6 +560,12 @@ main(void)
 	test_keys_are_encoded_by_the_terminal_s_modes();
 	test_kitty_keyboard_protocol_takes_the_three_keys();
 	test_the_grid_follows_the_display_s_font();
+	make_themes();
+	test_theme_files_are_parsed();
+	test_theme_parsing_is_bounded();
+	test_theme_names_must_be_labels();
+	test_theme_files_are_listed_and_read();
+	remove_themes();
 	test_the_menu_and_the_shortcuts_set_the_settings();
 	test_the_menu_is_sent_as_the_settings_are();
 	test_a_theme_sets_the_default_colors();

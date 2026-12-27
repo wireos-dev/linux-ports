@@ -7,6 +7,7 @@
  *   keys.c     the display's key events as the bytes the shell reads
  *   settings.c the font size and the theme, and the app's menu, which
  *              sets them over WireOS's system channel
+ *   theme.c    Ghostty's theme files
  *
  * libghostty-vt is the terminal: it parses what the shell writes and
  * keeps the screen, the scrollback, the styles, and the modes. It draws
@@ -63,6 +64,55 @@ void screen_resize(float width, float height, Grid grid, int fixed_pitch);
 void screen_draw(GhosttyTerminal terminal, int update);
 /* Draws every row anew at the next screen_draw: the colors changed. */
 void screen_recolor(void);
+
+/* --- theme.c --- */
+
+/* Where the image has Ghostty's theme files. */
+#define THEME_DIR "/usr/share/ghostty/themes"
+/* How many themes are listed, at most; the archive has some 1,250. */
+#define THEME_MAX 4096
+/* The longest name of a theme, in bytes, so that "Previous Letter: "
+ * and the name fit in a label of 64 characters. */
+#define THEME_NAME_MAX 46
+/* The largest theme file read, and its longest line; a theme file has
+ * some 600 bytes, in lines of under 40. */
+#define THEME_FILE_MAX 16384
+#define THEME_LINE_MAX 256
+
+/* The colors a theme file sets; has and palette_set say which. */
+enum {
+	THEME_BACKGROUND = 1, THEME_FOREGROUND = 2, THEME_CURSOR = 4, THEME_CURSOR_TEXT = 8,
+	THEME_SELECTION_BACKGROUND = 16, THEME_SELECTION_FOREGROUND = 32
+};
+typedef struct {
+	unsigned has;
+	uint32_t background, foreground, cursor, cursor_text;
+	/* Read, and not used: the terminal has no selection yet. */
+	uint32_t selection_background, selection_foreground;
+	uint32_t palette[256];
+	uint8_t palette_set[256];
+} ThemeColors;
+
+/* Parses len bytes of a theme file, which need not end in a NUL, into
+ * *colors. Returns the number of settings it took. */
+int theme_parse(const char *text, size_t len, ThemeColors *colors);
+/* Reads the theme name of dir: 0, or -1 if it cannot be read, with
+ * *colors then empty. */
+int theme_read(const char *dir, const char *name, ThemeColors *colors);
+/* Whether a file's name can be a theme's, shown in a menu. */
+int theme_name_ok(const char *name);
+
+typedef struct {
+	char (*names)[THEME_NAME_MAX + 1];
+	int n;
+} ThemeList;
+
+/* Lists the themes of dir, A to Z whatever the case: 0, or -1 if there
+ * is no such directory, with the list empty. */
+int themes_list(const char *dir, ThemeList *list);
+void themes_free(ThemeList *list);
+/* The index of the theme name, or -1. */
+int themes_find(const ThemeList *list, const char *name);
 
 /* --- settings.c --- */
 
