@@ -154,8 +154,9 @@ through one is changed in every image.
 
 ## Sharing
 
-Three ways to keep the base's files once were measured with `st`, whose
-runtime image adds 15 packages to the base's 78:
+Three ways to keep the base's files once were measured with `st` when
+it was still an X11 program, whose runtime image added 15 packages to
+the base's 78:
 
 | | On disk for `st` | On disk, base and `st` | At start |
 |---|---|---|---|
@@ -204,11 +205,11 @@ does. A copy that does not is correct and larger.
 |---|---|
 | `debian:trixie-slim`, in podman | 81.6 MB |
 | Base image, in podman | 103 MB: the package lists of the snapshot are 21 MB |
-| `st` build image | 324 MB, 221 MB over the base: 73 packages |
-| `st` runtime image | 115 MB, 12 MB over the base: 15 packages |
-| podman's storage, all of them | 336 MB |
-| Base, exported | 82.1 MiB, 2,669 files |
-| `st`, exported | 12.3 MiB over the base |
+| `st` build image | 350 MB, 247 MB over the base: 65 packages, the compiler, nanopb, and `protoc` |
+| `st` runtime image | 110 MB, 7 MB over the base: 7 packages, `less`, `vim-tiny`, `procps`, `htop`, and what they need |
+| Base, exported | 82.4 MiB, 2,669 files |
+| `st`, exported | 8.0 MiB over the base: 106 files of its own; `st` itself is 131 KiB |
+| `st` as an X11 program, exported | 12.3 MiB over the base: 15 packages, the libraries of X11, Xft, fontconfig, and FreeType |
 | A port that installs no package | 1.6 MiB over the base: its directories and symbolic links |
 
 The base is not minimal: it has apt, dpkg, perl-base, and the tools of
@@ -279,7 +280,10 @@ host names, and cgroups; no namespaces inside; no capability; the app
 ends with the launcher service; no controlling terminal; an empty
 environment;
 `/proc` and `/dev` of the sandbox's own; standard input is the socket
-to the launcher service, and no other descriptor is passed.
+to the launcher service, and no descriptor above 2 is passed. Standard
+output and standard error are the launcher service's own, as today:
+what that lets a shell do is in
+[st's README](../st/README.md#what-a-user-of-the-terminal-can-and-cannot-reach).
 
 **What changes:**
 
@@ -323,7 +327,7 @@ exist in the image as empty directories to mount on.
 |---|---|
 | A passwd and group entry for its UID | The base image: `app`, 1000:1000, with `--uid` and `--gid` as above. `id -un` prints `app` in the sandbox |
 | `/dev/ptmx` and `/dev/pts` | `--dev /dev`, as today |
-| A shell | The base image: `/bin/sh` is dash, and bash is there |
+| A shell | The base image: `/bin/sh` is dash, and bash is there. `st`'s image makes bash the shell of `app` in `/etc/passwd`, which is where `st` looks |
 | terminfo `st-256color` | The port's recipe compiles `st.info` with `tic` into `/usr/share/terminfo` |
 | A writable `HOME` | `--size BYTES --tmpfs HOME`, as above, on `/home/app` of the image |
 | An environment | None is given, so `--clearenv` stays: the app sets what its children need. `st` sets `HOME`, `USER`, `LOGNAME`, and `SHELL` from the passwd entry, `TERM`, and for want of anything inherited `PATH`, `LANG=C.UTF-8`, and `TMPDIR`, which is the home directory, since `/tmp` is read-only |
@@ -355,9 +359,10 @@ exist in the image as empty directories to mount on.
 
 - The launcher service was not changed: the contract was run with
   `tests/run-image.sh` only.
-- `st` with a PTY in the image. Upstream's `st` stops at "can't open
-  display" before it starts a shell; the shell, the passwd entry, and
-  terminfo were each checked by running a program in the sandbox.
+- The limits that the sandbox does not set: processes, memory, and
+  CPU time. What a shell can do with that, and what it can read of the
+  machine, is listed in
+  [st's README](../st/README.md#what-a-user-of-the-terminal-can-and-cannot-reach).
 - Any architecture but amd64, any kernel but 6.12, a machine with
   SELinux, and podman with a systemd user session: here it has none,
   and `scripts/port.sh` passes `--cgroup-manager=cgroupfs` in that case.

@@ -14,7 +14,7 @@ upstream 仓库和 commit，并存放 patch 以及新增的文件，让该软件
 
 | Port | Upstream | 状态 |
 |---|---|---|
-| [st](../../../st/README.md) | [st](https://st.suckless.org)，一个不使用 toolkit 的终端模拟器 | 占位用的 port，用来验证 fetch、patch、save、在 container image 中 build、导出的整个流程。它还不是 ViewWire app |
+| [st](../../../st/README.md) | [st](https://st.suckless.org)，一个不使用 toolkit 的终端模拟器 | 已是 ViewWire app：用 layer 组成的 front end 取代 X11 的 front end，并在 app 的 sandbox 中运行 shell。尚无选择、剪贴板和指针。WireOS 还不会启动它 |
 
 之后是 GTK 4，然后是 [Ghostty](https://ghostty.org)。
 
@@ -40,7 +40,7 @@ upstream 仓库和 commit，并存放 patch 以及新增的文件，让该软件
 | `base/` | 每个 port 的 image 共用的 base image：`base.toml` 用 image 的 digest 和 snapshot 的时间固定 Debian 的版本，`Containerfile` 用来构建它 |
 | `scripts/rootfs.sh` | 把 image 的归档文件做成目录中的 root file system；由 `scripts/port.sh build` 调用 |
 | `scripts/build.sh DIR`、`scripts/check.sh`、`scripts/clean.sh`、`scripts/set-version.sh VERSION` | WireOS 用来构建、检查、清理每个仓库，并赋予它系统版本的四个脚本。WireOS 不会调用这里的其他东西 |
-| `tests/` | `scripts/port.sh` 的测试，由 `scripts/check.sh` 运行。测试以当场创建的 git 仓库作为 upstream，不使用网络。image 测试会用 podman 构建 image 并使用网络，只有 `scripts/check.sh --images` 才会运行 |
+| `tests/` | `scripts/port.sh` 的测试，由 `scripts/check.sh` 运行。测试以当场创建的 git 仓库作为 upstream，不使用网络。image 测试会用 podman 构建 image 并使用网络，只有 `scripts/check.sh --images` 才会运行；`tests/st/` 是这些测试用来测试终端的 display，用 Python 编写 |
 | `docs/images.md` | container image：目录结构、共享的部分，以及 WireOS 的 launcher service 如何使用 image |
 | `VERSION` | 系统的版本，WireOS 的每个仓库都带有。它不是任何 port 的版本 |
 
@@ -60,7 +60,8 @@ WireOS 把它设为自己的 `out/ports/linux`。`PORTS_DIR` 可以指定这个�
 这些脚本需要 bash、git，以及 GNU coreutils、findutils、sed 和 tar，
 Debian 系统都有。有 `Containerfile` 的 port 还需要
 [podman](https://podman.io)，用来构建它的 image 并在 image 中编译；主机上
-不需要编译器，也不需要头文件。
+不需要编译器，也不需要头文件。st 的 image 测试还需要
+[uv](https://docs.astral.sh/uv/)，用来运行测试的 Python。
 
 ### port.toml
 
@@ -70,7 +71,7 @@ upstream = "https://git.suckless.org/st"
 commit = "fdaadd5b1e1bc900769b3c38031c0a658e5cd4da"
 sha256 = "9cf218deffe0e8ee9027c7b1a9a6d91f6d8ee6fe24171733590e98909dcf007f"
 license = "MIT"
-summary = "A terminal emulator that uses no toolkit; a placeholder port that proves the cycle"
+summary = "A terminal emulator that uses no toolkit, with a ViewWire front end in place of its X11 one"
 program = "/usr/bin/st"
 ```
 
@@ -205,12 +206,12 @@ scripts/port.sh new NAME UPSTREAM COMMIT
 失败。
 
 recipe 还可以读取另外两个目录，各自在存在时才提供。`PORTS_LIB_DIR` 是这个
-repository 的 `lib/`，也就是 port 共用的东西：
+仓库的 `lib/`，也就是 port 共用的东西：
 [`lib/viewwire-c`](../../../lib/viewwire-c/README.md) 是给用 C 编写的 port
 使用的 ViewWire protocol。`VIEWWIRE_PROTO_DIR` 是某个 ViewWire checkout 的
 `proto/`，里面有 protocol 的 `.proto` 文件：这个 checkout 由 `VIEWWIRE_DIR`
-指定，WireOS 会为它构建的每个 repository 设置这个变量；没有设置时，则是这个
-repository 旁边的 `viewwire/`，也就是 WireOS 放置它的位置。port 在构建时由
+指定，WireOS 会为它构建的每个仓库设置这个变量；没有设置时，则是这个
+仓库旁边的 `viewwire/`，也就是 WireOS 放置它的位置。port 在构建时由
 这个文件生成 protocol 的代码，所以它使用的 protocol 就是与它一起构建的
 系统的 protocol。
 

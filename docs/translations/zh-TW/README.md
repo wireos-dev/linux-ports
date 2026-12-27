@@ -14,7 +14,7 @@ graph 而不是像素給 display 的 app。
 
 | Port | Upstream | 狀態 |
 |---|---|---|
-| [st](../../../st/README.md) | [st](https://st.suckless.org)，一個不使用 toolkit 的終端機模擬器 | 佔位用的 port，用來驗證 fetch、patch、save、在 container image 中 build、匯出的整個流程。它還不是 ViewWire app |
+| [st](../../../st/README.md) | [st](https://st.suckless.org)，一個不使用 toolkit 的終端機模擬器 | 已是 ViewWire app：以 layer 組成的 front end 取代 X11 的 front end，並在 app 的 sandbox 中執行 shell。尚無選取、剪貼簿和指標。WireOS 還不會啟動它 |
 
 之後是 GTK 4，再來是 [Ghostty](https://ghostty.org)。
 
@@ -40,7 +40,7 @@ graph 而不是像素給 display 的 app。
 | `base/` | 每個 port 的 image 共同的 base image：`base.toml` 以 image 的 digest 和 snapshot 的時間固定 Debian 的版本，`Containerfile` 用來建置它 |
 | `scripts/rootfs.sh` | 把 image 的封存檔做成目錄中的 root file system；由 `scripts/port.sh build` 呼叫 |
 | `scripts/build.sh DIR`、`scripts/check.sh`、`scripts/clean.sh`、`scripts/set-version.sh VERSION` | WireOS 用來建置、檢查、清理每個 repository，並賦予它系統版本的四個 script。WireOS 不會呼叫這裡的其他東西 |
-| `tests/` | `scripts/port.sh` 的測試，由 `scripts/check.sh` 執行。測試以當場建立的 git repository 作為 upstream，不使用網路。image 測試會用 podman 建置 image 並使用網路，只有 `scripts/check.sh --images` 才會執行 |
+| `tests/` | `scripts/port.sh` 的測試，由 `scripts/check.sh` 執行。測試以當場建立的 git repository 作為 upstream，不使用網路。image 測試會用 podman 建置 image 並使用網路，只有 `scripts/check.sh --images` 才會執行；`tests/st/` 是這些測試用來測試終端機的 display，以 Python 撰寫 |
 | `docs/images.md` | container image：目錄結構、共用的部分，以及 WireOS 的 launcher service 如何使用 image |
 | `VERSION` | 系統的版本，WireOS 的每個 repository 都帶有。它不是任何 port 的版本 |
 
@@ -60,7 +60,8 @@ repository 以外的 ports 目錄，測試就是這樣用的。
 這些 script 需要 bash、git，以及 GNU coreutils、findutils、sed 和 tar，
 Debian 系統都有。有 `Containerfile` 的 port 還需要
 [podman](https://podman.io)，用來建置它的 image 並在 image 中編譯；主機上
-不需要編譯器，也不需要標頭檔。
+不需要編譯器，也不需要標頭檔。st 的 image 測試還需要
+[uv](https://docs.astral.sh/uv/)，用來執行測試的 Python。
 
 ### port.toml
 
@@ -70,7 +71,7 @@ upstream = "https://git.suckless.org/st"
 commit = "fdaadd5b1e1bc900769b3c38031c0a658e5cd4da"
 sha256 = "9cf218deffe0e8ee9027c7b1a9a6d91f6d8ee6fe24171733590e98909dcf007f"
 license = "MIT"
-summary = "A terminal emulator that uses no toolkit; a placeholder port that proves the cycle"
+summary = "A terminal emulator that uses no toolkit, with a ViewWire front end in place of its X11 one"
 program = "/usr/bin/st"
 ```
 

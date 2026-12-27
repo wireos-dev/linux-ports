@@ -13,7 +13,7 @@ app: one that sends a scene graph to the display, not pixels.
 
 | Port | Upstream | State |
 |---|---|---|
-| [st](st/README.md) | [st](https://st.suckless.org), a terminal emulator that uses no toolkit | A placeholder that proves the cycle of fetch, patch, save, build in a container image, and export. It is not a ViewWire app yet |
+| [st](st/README.md) | [st](https://st.suckless.org), a terminal emulator that uses no toolkit | A ViewWire app: a front end of layers in place of the X11 one, and a shell in the app's sandbox. No selection, clipboard, or pointer yet. WireOS does not start it yet |
 
 GTK 4 and then [Ghostty](https://ghostty.org) are to follow.
 
@@ -39,7 +39,7 @@ The rest is the mechanism:
 | `base/` | The base image that the images of every port start from: `base.toml` pins Debian by the digest of its image and by the time of its snapshot, and `Containerfile` builds it |
 | `scripts/rootfs.sh` | Makes a root file system in a directory of an image's archive; `scripts/port.sh build` calls it |
 | `scripts/build.sh DIR`, `scripts/check.sh`, `scripts/clean.sh`, `scripts/set-version.sh VERSION` | What WireOS builds, checks, and cleans every repository through, and gives it the version of the system with. It calls nothing else here |
-| `tests/` | The tests of `scripts/port.sh`, which `scripts/check.sh` runs. They use git repositories made on the spot as upstreams, and no network. The image tests, which build images with podman and use the network, are run by `scripts/check.sh --images` only |
+| `tests/` | The tests of `scripts/port.sh`, which `scripts/check.sh` runs. They use git repositories made on the spot as upstreams, and no network. The image tests, which build images with podman and use the network, are run by `scripts/check.sh --images` only; `tests/st/` is the display that they test the terminal with, in Python |
 | `docs/images.md` | The container images: their layout, what they share, and what the launcher service of WireOS does with one |
 | `VERSION` | The version of the system, as every repository of WireOS carries it. It is not the version of any port |
 
@@ -60,7 +60,9 @@ the tests do.
 The scripts need bash, git, and GNU coreutils, findutils, sed, and tar,
 which a Debian system has. A port with a `Containerfile` also needs
 [podman](https://podman.io), to build its images and to compile in
-one; it needs no compiler and no header on the machine.
+one; it needs no compiler and no header on the machine. The image
+tests of st also need [uv](https://docs.astral.sh/uv/), which runs their
+Python.
 
 ### port.toml
 
@@ -70,7 +72,7 @@ upstream = "https://git.suckless.org/st"
 commit = "fdaadd5b1e1bc900769b3c38031c0a658e5cd4da"
 sha256 = "9cf218deffe0e8ee9027c7b1a9a6d91f6d8ee6fe24171733590e98909dcf007f"
 license = "MIT"
-summary = "A terminal emulator that uses no toolkit; a placeholder port that proves the cycle"
+summary = "A terminal emulator that uses no toolkit, with a ViewWire front end in place of its X11 one"
 program = "/usr/bin/st"
 ```
 

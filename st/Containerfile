@@ -2,16 +2,29 @@
 # which scripts/port.sh image builds first and passes.
 ARG BASE
 
-# What st is compiled in: the compiler and the headers. Nothing of it
-# is in the image st runs in.
+# What st is compiled in: the compiler, and nanopb, which generates the
+# C code of ViewWire's protocol from its .proto file and is the library
+# that encodes and decodes with it. The compiler brings the runtime of
+# AddressSanitizer and UBSan, which the tests of the recipe run under.
+# Nothing of it is in the image st runs in.
 FROM ${BASE} AS build
 RUN DEBIAN_FRONTEND=noninteractive apt-get --yes install \
-        gcc libc6-dev make pkg-config \
-        libx11-dev libxft-dev libfontconfig-dev libfreetype-dev
+        gcc libc6-dev make nanopb libnanopb-dev protobuf-compiler
 
-# What st runs in: the shared libraries it links. The shell, tic, and
-# the passwd entry are the base's; the recipe adds st and its terminfo
-# entry.
+# What st runs in. st links nothing but the C library, which the base
+# has, with the passwd entry and tic; the recipe adds st and its
+# terminfo entry. The rest is what makes the terminal usable: a pager,
+# an editor, ps and top, and htop, which shows what a full-screen
+# program in color looks like. bash is the base's, and is made the
+# shell of the user here: st starts the shell the passwd entry names.
+# The inputrc is what st's FAQ asks for, so that Delete works in bash.
 FROM ${BASE} AS runtime
 RUN DEBIAN_FRONTEND=noninteractive apt-get --yes install \
-        libx11-6 libxft2 libfontconfig1 libfreetype6
+        less vim-tiny procps htop \
+    && sed -i 's|^\(app:.*\):/bin/sh$|\1:/bin/bash|' /etc/passwd \
+    && grep -q '^app:.*:/bin/bash$' /etc/passwd \
+    && test ! -e /etc/inputrc \
+    && printf '%s\n' \
+        '# From the FAQ of st: without the keypad in application mode,' \
+        '# st sends for Delete what readline does not know.' \
+        'set enable-keypad on' > /etc/inputrc

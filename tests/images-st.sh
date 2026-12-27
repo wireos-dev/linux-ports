@@ -28,17 +28,23 @@ images_st_is_compiled_exported_and_run() {
     local out=$case_dir/out image=$case_dir/out/images/st base=$case_dir/out/images/base
     port all st "$out"
 
-    # st runs in its own root file system, in the sandbox, as far as an
-    # X11 program can without a display. It exits with 1 after -v.
+    # st runs in its own root file system, in the sandbox. It exits
+    # with 1 after -v, and with 0 when there is no display to speak to.
     must_equal "$("$repository/tests/run-image.sh" "$image" -v 2>&1 || true)" "/usr/bin/st 0.9.3-wireos"
-    must_contain "can't open display" "$("$repository/tests/run-image.sh" "$image" 2>&1 || true)"
-    # Every library it links is in the image.
-    must_equal "$(run_in "$image" /usr/bin/ldd /usr/bin/st | grep -c 'not found')" 0
+    must_equal "$("$repository/tests/run-image.sh" "$image" < /dev/null 2>&1)" ""
+    # Every library it links is in the image, and none is X11's or the
+    # compiler's: the C library is all.
+    local linked
+    linked=$(run_in "$image" /usr/bin/ldd /usr/bin/st)
+    must_equal "$(grep -c 'not found' <<< "$linked")" 0
+    must_equal "$(grep -c -E 'libX|libxcb|libfontconfig|libfreetype|libasan|libubsan|libprotobuf' <<< "$linked")" 0
 
     # What a terminal needs: who it is, a home, its terminfo, a shell.
     must_equal "$(run_in "$image" /usr/bin/id -un)" app
     must_equal "$(run_in "$image" /usr/bin/id -u):$(run_in "$image" /usr/bin/id -g)" 1000:1000
     must_equal "$(run_in "$image" /bin/sh -c 'cd ~app && pwd')" /home/app
+    must_contain ":/home/app:/bin/bash" "$(grep '^app:' "$image/rootfs/etc/passwd")"
+    must_contain "enable-keypad on" "$(cat "$image/rootfs/etc/inputrc")"
     must_contain "st-256color" "$(run_in "$image" /usr/bin/infocmp st-256color)"
     run_in "$image" /bin/bash -c 'test -c /dev/ptmx && test -d /dev/pts'
     # And what the sandbox still keeps from an app.
@@ -71,10 +77,12 @@ images_st_is_compiled_exported_and_run() {
 
     # The manifest says which binary packages the app runs on.
     must_contain 'program = "/usr/bin/st"' "$(cat "$image/manifest.toml")"
-    must_contain "libx11-6:" "$(cat "$image/packages")"
     must_contain "libc6:" "$(cat "$image/packages")"
-    ! grep -q "libx11-6" "$base/packages" || fail "the base has X11"
-    ! grep -q -E '^(gcc|make|libx11-dev[^	]*)	' "$image/packages" || fail "the compiler is in the runtime image"
+    must_contain "htop" "$(cat "$image/packages")"
+    ! grep -q "htop" "$base/packages" || fail "the base has what the port installs"
+    ! grep -q -E '^(libx11|libxft|libfontconfig|libfreetype)' "$image/packages" || fail "X11 is in the runtime image"
+    ! grep -q -E '^(gcc|make|nanopb|libnanopb-dev|protobuf-compiler)(:[a-z0-9]+)?	' "$image/packages" ||
+        fail "the compiler is in the runtime image"
     # They are the versions of the snapshot, whenever this is run.
     must_equal "$(sha256sum < "$image/packages" | cut -d' ' -f1)" \
         "$(sed -n 's/^packages_sha256 = "\(.*\)"$/\1/p' "$image/manifest.toml")"

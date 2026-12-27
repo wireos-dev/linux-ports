@@ -1,8 +1,0 @@
-This is st as the linux-ports repository of WireOS patches it:
-
-    https://github.com/wireos-dev/linux-ports
-
-The port is a placeholder so far. It does not make st a ViewWire app;
-it proves that the upstream source can be fetched, patched, and built
-from. This file is not upstream's: it is added whole, from the port's
-files/.
