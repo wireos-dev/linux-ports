@@ -17,6 +17,18 @@ test_fetch_of_a_commit_that_is_no_branch_tip() {
     [ ! -e "$source/more.txt" ] || fail "more.txt is of the second commit"
 }
 
+test_fetch_where_the_server_gives_no_commit_by_its_hash() {
+    make_upstream
+    write_port "$first_commit"
+    # With version 0 of the protocol a server gives only the tips of its
+    # refs by hash, as some servers do with every version.
+    GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=protocol.version GIT_CONFIG_VALUE_0=0 port fetch demo
+    must_equal "$(git -C "$source" rev-parse HEAD)" "$first_commit"
+    must_equal "$(git -C "$source" rev-parse refs/ports/remote/heads/main)" "$second_commit"
+    port patch demo
+    must_contain "nothing unsaved" "$(port status demo)"
+}
+
 test_fetch_is_done_once() {
     make_upstream
     write_port
