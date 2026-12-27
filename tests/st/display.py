@@ -2,8 +2,8 @@
 end of the socket.
 
 It starts the port as the launcher service of WireOS will, with
-tests/run-image.sh, and plays the display's part: it sends the viewport
-and the keys, decodes what the app sends, and applies it to a model of
+tests/run-image.sh, and plays the display's part: it sends the viewport,
+the keys, the pointer, and the wheel, decodes what the app sends, and applies it to a model of
 the scene graph that enforces the protocol's rules of validity. The
 screen is read back from the layers, as a display would draw them.
 
@@ -64,7 +64,10 @@ class Layer:
         self.font = ("", 0.0, 0, False)
         self.text_color = (0.0, 0.0, 0.0, 1.0)
         self.cell_width = 0.0
+        self.cell_height = 0.0
         self.alignment = 0
+        self.wheel_events = False
+        self.suppress_context_menu = False
         self.children = []
         self.parent = None
         # Whether an animation of the opacity repeats without end: a
@@ -178,6 +181,10 @@ class Scene:
             layer.blinking = False
         if props.HasField("background_color"):
             layer.background = _color(props.background_color, "background_color")
+        if props.HasField("wheel_events"):
+            layer.wheel_events = props.wheel_events
+        if props.HasField("suppress_context_menu"):
+            layer.suppress_context_menu = props.suppress_context_menu
         if props.HasField("text_color"):
             layer.text_color = _color(props.text_color, "text_color")
         if props.HasField("text"):
@@ -193,10 +200,15 @@ class Scene:
                 raise Invalid("a font weight above 1000")
             if not 0 <= _number(text.cell_width, "cell width") <= 1024:
                 raise Invalid("a cell width out of range")
+            if not 0 <= _number(text.cell_height, "cell height") <= 1024:
+                raise Invalid("a cell height out of range")
+            if text.cell_height and not text.cell_width:
+                raise Invalid("a cell height without a cell width")
             self.texts_set.append(text.content)
             layer.text = text.content
             layer.font = (family, text.font.size, text.font.weight, text.font.italic)
             layer.cell_width = text.cell_width
+            layer.cell_height = text.cell_height
             layer.alignment = text.horizontal_alignment
 
     def _set_children(self, layer_id, layer, ids):
@@ -364,6 +376,53 @@ class Terminal:
         event.phase = self.pb.KeyEvent.PHASE_UP
         event.text = ""
         event.repeat = False
+        self.send(message)
+
+    def at(self, col, row, across=0.5):
+        """A point of the cell (col, row), in logical pixels: across its
+        width by the fraction `across`, and halfway down."""
+        return BORDER + (col + across) * self.cell[0], BORDER + (row + 0.5) * self.cell[1]
+
+    def pointer(self, phase, col, row, button=0, buttons=0, shift=False, control=False, across=0.5):
+        """A pointer event over the cell (col, row): phase is the name of
+        a phase, such as "DOWN" or "BUTTON_DOWN"; buttons are those held
+        after it."""
+        message = self.pb.DisplayToApp()
+        event = message.pointer
+        event.phase = getattr(self.pb.PointerEvent, "PHASE_" + phase)
+        event.pointer_id = 1
+        event.x, event.y = self.at(col, row, across)
+        event.layer_id = self.scene.root or 1
+        event.button = button
+        event.buttons = buttons
+        event.shift = shift
+        event.control = control
+        self.send(message)
+
+    def click(self, col, row, shift=False):
+        """The primary button pressed and released over a cell."""
+        self.pointer("DOWN", col, row, buttons=1, shift=shift)
+        self.pointer("UP", col, row, shift=shift)
+
+    def drag(self, start, end, shift=False):
+        """The primary button pressed at the left of the cell start,
+        moved to the right of the cell end, and released there: both
+        cells and those between them."""
+        self.pointer("DOWN", *start, buttons=1, shift=shift, across=0.1)
+        self.pointer("MOVE", *end, buttons=1, shift=shift, across=0.9)
+        self.pointer("UP", *end, shift=shift, across=0.9)
+
+    def wheel(self, delta_y, mode="LINE", col=0, row=0, delta_x=0.0, shift=False):
+        """A wheel over the cell (col, row), by deltas in the unit mode
+        names: positive to scroll down."""
+        message = self.pb.DisplayToApp()
+        event = message.wheel
+        event.layer_id = self.scene.root or 1
+        event.x, event.y = self.at(col, row)
+        event.delta_x = delta_x
+        event.delta_y = delta_y
+        event.delta_mode = getattr(self.pb.WheelEvent, "DELTA_MODE_" + mode)
+        event.shift = shift
         self.send(message)
 
     def type(self, text):
