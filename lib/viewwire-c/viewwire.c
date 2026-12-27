@@ -289,6 +289,20 @@ vw_font_metrics(const viewwire_v1_Capabilities *caps, const char *family)
 	return NULL;
 }
 
+/* The primary button goes with PHASE_DOWN and PHASE_UP, any other with
+ * PHASE_BUTTON_DOWN and PHASE_BUTTON_UP, and none with the rest. */
+static int
+pointer_valid(const viewwire_v1_PointerEvent *p)
+{
+	int other = p->phase == viewwire_v1_PointerEvent_Phase_PHASE_BUTTON_DOWN ||
+	            p->phase == viewwire_v1_PointerEvent_Phase_PHASE_BUTTON_UP;
+
+	return p->phase >= viewwire_v1_PointerEvent_Phase_PHASE_DOWN &&
+	       p->phase <= viewwire_v1_PointerEvent_Phase_PHASE_BUTTON_UP && p->button <= 31 &&
+	       other == (p->button != 0) && finite_within(p->x, -MAX_NUMBER, MAX_NUMBER) &&
+	       finite_within(p->y, -MAX_NUMBER, MAX_NUMBER);
+}
+
 int
 vw_event_valid(const viewwire_v1_DisplayToApp *event)
 {
@@ -297,10 +311,7 @@ vw_event_valid(const viewwire_v1_DisplayToApp *event)
 		return finite_within(event->body.viewport.width, 0, MAX_NUMBER) &&
 		       finite_within(event->body.viewport.height, 0, MAX_NUMBER);
 	case viewwire_v1_DisplayToApp_pointer_tag:
-		return event->body.pointer.phase >= viewwire_v1_PointerEvent_Phase_PHASE_DOWN &&
-		       event->body.pointer.phase <= viewwire_v1_PointerEvent_Phase_PHASE_LEAVE &&
-		       finite_within(event->body.pointer.x, -MAX_NUMBER, MAX_NUMBER) &&
-		       finite_within(event->body.pointer.y, -MAX_NUMBER, MAX_NUMBER);
+		return pointer_valid(&event->body.pointer);
 	case viewwire_v1_DisplayToApp_gesture_tag:
 		return event->body.gesture.phase >= viewwire_v1_GestureEvent_Phase_PHASE_BEGAN &&
 		       event->body.gesture.phase <= viewwire_v1_GestureEvent_Phase_PHASE_ENDED &&
@@ -310,6 +321,15 @@ vw_event_valid(const viewwire_v1_DisplayToApp *event)
 		return key_valid(&event->body.key);
 	case viewwire_v1_DisplayToApp_capabilities_tag:
 		return capabilities_valid(&event->body.capabilities);
+	case viewwire_v1_DisplayToApp_wheel_tag:
+		/* A delta mode of a newer protocol is no unit to scroll by. */
+		return event->body.wheel.layer_id != 0 &&
+		       event->body.wheel.delta_mode >= viewwire_v1_WheelEvent_DeltaMode_DELTA_MODE_PIXEL &&
+		       event->body.wheel.delta_mode <= viewwire_v1_WheelEvent_DeltaMode_DELTA_MODE_PAGE &&
+		       finite_within(event->body.wheel.x, -MAX_NUMBER, MAX_NUMBER) &&
+		       finite_within(event->body.wheel.y, -MAX_NUMBER, MAX_NUMBER) &&
+		       finite_within(event->body.wheel.delta_x, -MAX_NUMBER, MAX_NUMBER) &&
+		       finite_within(event->body.wheel.delta_y, -MAX_NUMBER, MAX_NUMBER);
 	case viewwire_v1_DisplayToApp_text_size_tag:
 		return event->body.text_size.layer_id != 0 &&
 		       finite_within(event->body.text_size.width, 0, MAX_NUMBER) &&

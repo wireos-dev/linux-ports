@@ -201,6 +201,37 @@ test_what_breaks_a_limit_is_dropped(void)
 	event.body.pointer.y = 0;
 	event.body.pointer.phase = viewwire_v1_PointerEvent_Phase_PHASE_UNSPECIFIED;
 	CHECK(!vw_event_valid(&event));
+	/* Another button goes with its own phases, and the primary with
+	 * down and up. */
+	event.body.pointer.phase = viewwire_v1_PointerEvent_Phase_PHASE_BUTTON_DOWN;
+	event.body.pointer.button = 2;
+	event.body.pointer.buttons = 4;
+	event.body.pointer.shift = true;
+	CHECK(vw_event_valid(&event));
+	event.body.pointer.button = 0;
+	CHECK(!vw_event_valid(&event));
+	event.body.pointer.phase = viewwire_v1_PointerEvent_Phase_PHASE_UP;
+	CHECK(vw_event_valid(&event));
+	event.body.pointer.button = 1;
+	CHECK(!vw_event_valid(&event));
+	event.body.pointer.phase = viewwire_v1_PointerEvent_Phase_PHASE_BUTTON_UP;
+	event.body.pointer.button = 32;
+	CHECK(!vw_event_valid(&event));
+
+	memset(&event, 0, sizeof(event));
+	event.which_body = viewwire_v1_DisplayToApp_wheel_tag;
+	event.body.wheel.layer_id = 4;
+	event.body.wheel.delta_y = -3;
+	event.body.wheel.delta_mode = viewwire_v1_WheelEvent_DeltaMode_DELTA_MODE_LINE;
+	CHECK(vw_event_valid(&event));
+	event.body.wheel.delta_x = INFINITY;
+	CHECK(!vw_event_valid(&event));
+	event.body.wheel.delta_x = 0;
+	event.body.wheel.delta_mode = (viewwire_v1_WheelEvent_DeltaMode)3;
+	CHECK(!vw_event_valid(&event));
+	event.body.wheel.delta_mode = viewwire_v1_WheelEvent_DeltaMode_DELTA_MODE_PIXEL;
+	event.body.wheel.layer_id = 0;
+	CHECK(!vw_event_valid(&event));
 
 	/* A key of 70 bytes, which the generated code has no room for:
 	 * DisplayToApp.key (4), KeyEvent.phase = 1, KeyEvent.key (4). */

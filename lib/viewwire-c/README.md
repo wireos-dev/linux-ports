@@ -92,7 +92,11 @@ Everything read from the descriptor is untrusted.
   characters. `Capabilities` must name each feature and font once, with
   a ratio of screen pixels in (0, 16] and font metrics in [0, 16] ems
   whose line height holds the ascent and the descent; a `TextSizeEvent`
-  must name a layer and a baseline within its height.
+  must name a layer and a baseline within its height. A `PointerEvent`
+  has the primary button, 0, with `PHASE_DOWN` and `PHASE_UP`, another
+  button, at most 31, with `PHASE_BUTTON_DOWN` and `PHASE_BUTTON_UP`,
+  and none with the other phases; a `WheelEvent` names a layer and a
+  known delta mode.
   `vw_has_feature` and `vw_font_metrics` read capabilities so checked.
 - A transaction is at most 16 MiB, and at most `max_pending`, 64 MiB,
   wait for a display that does not read: `vw_commit` fails beyond
