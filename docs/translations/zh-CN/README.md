@@ -36,6 +36,7 @@ upstream 仓库和 commit，并存放 patch 以及新增的文件，让该软件
 | 路径 | 内容 |
 |---|---|
 | `scripts/port.sh` | 处理单个 port：`fetch`、`patch`、`save`、`status`、`image`、`build`、`rebase`、`new`，以及下文提到的其他子命令。每个子命令是 `scripts/lib/` 中的一个文件 |
+| `lib/` | port 共用的东西。`lib/viewwire-c` 是给用 C 编写的 port 使用的 ViewWire protocol：message 是在构建 port 时由 ViewWire 的 `.proto` 文件生成的 |
 | `base/` | 每个 port 的 image 共用的 base image：`base.toml` 用 image 的 digest 和 snapshot 的时间固定 Debian 的版本，`Containerfile` 用来构建它 |
 | `scripts/rootfs.sh` | 把 image 的归档文件做成目录中的 root file system；由 `scripts/port.sh build` 调用 |
 | `scripts/build.sh DIR`、`scripts/check.sh`、`scripts/clean.sh`、`scripts/set-version.sh VERSION` | WireOS 用来构建、检查、清理每个仓库，并赋予它系统版本的四个脚本。WireOS 不会调用这里的其他东西 |
@@ -203,9 +204,20 @@ scripts/port.sh new NAME UPSTREAM COMMIT
 只写入 build 目录和 `OUT`：构建之后如果 git 发现源代码有变动，构建就算
 失败。
 
+recipe 还可以读取另外两个目录，各自在存在时才提供。`PORTS_LIB_DIR` 是这个
+repository 的 `lib/`，也就是 port 共用的东西：
+[`lib/viewwire-c`](../../../lib/viewwire-c/README.md) 是给用 C 编写的 port
+使用的 ViewWire protocol。`VIEWWIRE_PROTO_DIR` 是某个 ViewWire checkout 的
+`proto/`，里面有 protocol 的 `.proto` 文件：这个 checkout 由 `VIEWWIRE_DIR`
+指定，WireOS 会为它构建的每个 repository 设置这个变量；没有设置时，则是这个
+repository 旁边的 `viewwire/`，也就是 WireOS 放置它的位置。port 在构建时由
+这个文件生成 protocol 的代码，所以它使用的 protocol 就是与它一起构建的
+系统的 protocol。
+
 有 `Containerfile` 的 port 是在它的 build image 中编译的，podman 以
-`--network=none` 启动这个 container：recipe 没有网络，除了源代码和 port
-（两者均为只读）以外看不到主机上的任何东西，只能写入 build 目录和 `OUT`。
+`--network=none` 启动这个 container：recipe 没有网络，除了源代码、port
+和上述两个目录（全部为只读）以外看不到主机上的任何东西，只能写入 build
+目录和 `OUT`。
 `OUT` 是 runtime image 的根目录，所以程序放在 `OUT/usr/bin`。
 `SOURCE_DATE_EPOCH` 是 base 的 snapshot 的时间。主机上不需要编译器。接着
 `build` 会把 runtime image 连同 recipe 安装的东西一起导出，说明见下文。

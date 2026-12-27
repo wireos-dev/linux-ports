@@ -20,6 +20,13 @@
 # network and does not change SOURCE: the build fails if git sees a
 # change there afterwards.
 #
+# Two more directories are the recipe's to read, each if it exists.
+# PORTS_LIB_DIR is lib/ of the ports' directory: what ports share, such
+# as the ViewWire protocol in C. VIEWWIRE_PROTO_DIR is proto/ of the
+# checkout of ViewWire that VIEWWIRE_DIR names, or else of viewwire/
+# beside the ports' directory: the .proto files of the protocol the
+# system is built with, which a port generates its code from.
+#
 # A port with a Containerfile is compiled in its build image, where the
 # recipe is all that has been said, and more: SOURCE and PORT_DIR are
 # read-only, there is no network, and nothing of the machine but the
@@ -30,15 +37,36 @@
 # A port without one is built on the machine, with what the machine
 # has, and a program goes in OUT/bin.
 
+# Sets shared_lib and viewwire_proto: the two directories that a
+# recipe may read besides its source and its port, or nothing for one
+# that is not there.
+shared_dirs() {
+    shared_lib="" viewwire_proto=""
+    if [ -d "$ports_dir/lib" ] && [ ! -L "$ports_dir/lib" ]; then
+        shared_lib=$ports_dir/lib
+    fi
+    local viewwire=${VIEWWIRE_DIR:-$ports_dir/../viewwire}
+    if [ -d "$viewwire/proto" ]; then
+        viewwire_proto=$(cd "$viewwire/proto" && pwd)
+    fi
+}
+
 # Runs the recipe in the build image. What it installs is in install/
 # of the port's work directory afterwards, which is emptied first.
 build_in_image() {
-    local recipe=$1 path
-    for path in "$source" "$port_dir" "$port_work"; do
+    local recipe=$1 path shared=()
+    shared_dirs
+    for path in "$source" "$port_dir" "$port_work" "$shared_lib" "$viewwire_proto"; do
         case "$path" in
             *[:,]*) die "'$path' has a colon or a comma in it, which podman cannot mount" ;;
         esac
     done
+    if [ -n "$shared_lib" ]; then
+        shared+=(--volume "$shared_lib:/ports-lib:ro" --env PORTS_LIB_DIR=/ports-lib)
+    fi
+    if [ -n "$viewwire_proto" ]; then
+        shared+=(--volume "$viewwire_proto:/viewwire-proto:ro" --env VIEWWIRE_PROTO_DIR=/viewwire-proto)
+    fi
     rm -rf "$port_work/install"
     mkdir -p "$port_work/build" "$port_work/install"
     [ -e "$recipe" ] || return 0
@@ -50,6 +78,7 @@ build_in_image() {
         --volume "$port_work/build:/build" --volume "$port_work/install:/out" \
         --workdir /build --env HOME=/build --env "SOURCE_DATE_EPOCH=$base_epoch" \
         --env "PORT_NAME=$name" --env PORT_DIR=/port --env PORT_BUILD_DIR=/build \
+        "${shared[@]}" \
         "$build_image" /port/scripts/build.sh /source /out < /dev/null
 }
 
@@ -77,8 +106,15 @@ cmd_build() {
     if has_images; then
         build_in_image "$recipe" || die "the build of $name failed"
     else
+        shared_dirs
         (
             cd "$port_work/build"
+            if [ -n "$shared_lib" ]; then
+                export PORTS_LIB_DIR=$shared_lib
+            fi
+            if [ -n "$viewwire_proto" ]; then
+                export VIEWWIRE_PROTO_DIR=$viewwire_proto
+            fi
             PORT_NAME=$name PORT_DIR=$port_dir PORT_BUILD_DIR=$port_work/build "$recipe" "$source" "$out"
         ) || die "the build of $name failed"
     fi

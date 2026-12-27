@@ -35,6 +35,7 @@ The rest is the mechanism:
 | Path | Contents |
 |---|---|
 | `scripts/port.sh` | Works on one port: `fetch`, `patch`, `save`, `status`, `image`, `build`, `rebase`, `new`, and the others below. Each subcommand is a file of `scripts/lib/` |
+| `lib/` | What ports share. `lib/viewwire-c` is the ViewWire protocol for a port written in C: the messages are generated from ViewWire's `.proto` file when a port is built |
 | `base/` | The base image that the images of every port start from: `base.toml` pins Debian by the digest of its image and by the time of its snapshot, and `Containerfile` builds it |
 | `scripts/rootfs.sh` | Makes a root file system in a directory of an image's archive; `scripts/port.sh build` calls it |
 | `scripts/build.sh DIR`, `scripts/check.sh`, `scripts/clean.sh`, `scripts/set-version.sh VERSION` | What WireOS builds, checks, and cleans every repository through, and gives it the version of the system with. It calls nothing else here |
@@ -217,10 +218,21 @@ recipe does not use the network, and writes only to the build directory
 and to `OUT`: the build fails if git sees a change in the source
 afterwards.
 
+A recipe may read two more directories, each if it exists.
+`PORTS_LIB_DIR` is `lib/` of this repository, what ports share:
+[`lib/viewwire-c`](lib/viewwire-c/README.md) is the ViewWire protocol
+for a port in C. `VIEWWIRE_PROTO_DIR` is `proto/` of a checkout of
+ViewWire, which holds the `.proto` file of the protocol: the checkout
+that `VIEWWIRE_DIR` names, as WireOS sets it for every repository it
+builds, or else `viewwire/` beside this repository, which is where
+WireOS keeps it. A port generates its protocol code from that file when
+it is built, so it speaks the protocol of the system it is built with.
+
 A port with a `Containerfile` is compiled in its build image, in a
 container that podman starts with `--network=none`: the recipe has no
-network, sees nothing of the machine but the source and the port, both
-read-only, and writes to the build directory and to `OUT`, which is the
+network, sees nothing of the machine but the source, the port, and
+those two directories, all read-only, and writes to the build directory
+and to `OUT`, which is the
 root of the runtime image, so a program goes in `OUT/usr/bin`.
 `SOURCE_DATE_EPOCH` is the time of the base's snapshot. The machine
 needs no compiler. `build` then exports the runtime image, with what

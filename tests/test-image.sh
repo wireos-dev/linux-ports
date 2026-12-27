@@ -195,6 +195,13 @@ test_build_compiles_without_network_and_exports() {
     must_contain "--cap-drop=all" "$run"
     must_contain "$source:/source:ro" "$run"
     must_contain "$PORTS_DIR/demo:/port:ro" "$run"
+    # No shared library and no ViewWire are there, and none is mounted.
+    ! grep -q -e ports-lib -e viewwire-proto <<< "$run" || fail "a directory that is not there was mounted"
+    mkdir -p "$PORTS_DIR/lib" "$case_dir/viewwire/proto"
+    port build demo "$case_dir/out"
+    run=$(grep '^run' "$case_dir/podman.log" | grep -v dpkg-query | tail -n 1)
+    must_contain "$PORTS_DIR/lib:/ports-lib:ro --env PORTS_LIB_DIR=/ports-lib" "$run"
+    must_contain "$case_dir/viewwire/proto:/viewwire-proto:ro --env VIEWWIRE_PROTO_DIR=/viewwire-proto" "$run"
     must_equal "$(grep -c -v -- --network=none <<< "$(grep -E '^(run|create)' "$case_dir/podman.log")")" 0
 
     # The image is a directory, with the program in it and not in bin.

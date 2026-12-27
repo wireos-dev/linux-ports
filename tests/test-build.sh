@@ -114,3 +114,22 @@ test_check_finds_a_port_that_is_not_well_formed() {
     must_fail port check demo
     must_contain "symbolic link"
 }
+
+test_a_recipe_is_given_the_shared_library_and_the_proto_files() {
+    start_port
+    write_recipe
+    # shellcheck disable=SC2016 # The recipe expands it.
+    echo 'echo "${PORTS_LIB_DIR:-none} ${VIEWWIRE_PROTO_DIR:-none}" > "$2/bin/given"' >> "$PORTS_DIR/demo/scripts/build.sh"
+    # Neither is there.
+    port build demo "$case_dir/out"
+    must_equal "$(cat "$case_dir/out/bin/given")" "none none"
+    # lib/ of the ports' directory, and viewwire/ beside it.
+    mkdir -p "$PORTS_DIR/lib" "$case_dir/viewwire/proto" "$case_dir/other/proto"
+    port build demo "$case_dir/out"
+    must_equal "$(cat "$case_dir/out/bin/given")" "$PORTS_DIR/lib $case_dir/viewwire/proto"
+    # VIEWWIRE_DIR names another checkout.
+    VIEWWIRE_DIR=$case_dir/other port build demo "$case_dir/out"
+    must_equal "$(cat "$case_dir/out/bin/given")" "$PORTS_DIR/lib $case_dir/other/proto"
+    # A directory is not a port for being beside them.
+    must_equal "$(port list)" demo
+}
