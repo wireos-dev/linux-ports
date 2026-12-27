@@ -1,13 +1,15 @@
 #!/bin/sh
-# Builds every port of this repository into DIR: a program goes in
-# DIR/bin.
+# Builds every port of this repository into DIR: the root file system
+# of a port with container images goes in DIR/images, and the program
+# of a port without them in DIR/bin.
 #
 #   scripts/build.sh DIR
 #
-# For each port, the upstream source is fetched, which uses the network
-# the first time, the patches are applied, and the port's own recipe is
-# run, in the work directory: PORTS_WORK_DIR, or else work/ here. See
-# scripts/port.sh.
+# For each port, the upstream source is fetched and its images are
+# built, which uses the network the first time, the patches are
+# applied, and the port's own recipe is run, in the work directory:
+# PORTS_WORK_DIR, or else work/ here. A port with images needs podman.
+# See scripts/port.sh.
 set -eu
 
 if [ $# != 1 ]; then

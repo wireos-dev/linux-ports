@@ -1,0 +1,48 @@
+# The base image, which every port's images start from, so that its
+# layers and, once exported, its files exist once. scripts/port.sh image
+# builds it, with DEBIAN and SNAPSHOT from base.toml.
+ARG DEBIAN
+FROM ${DEBIAN}
+ARG SNAPSHOT
+
+# Packages come from snapshot.debian.org at one time, so that the same
+# recipe installs the same versions later. The image has no CA
+# certificates to read the archive over HTTPS with: apt verifies the
+# signature of the archive's index, and through it every package, with
+# the keys the image holds. An index of the past is no longer valid by
+# its own date, which is the point, so that check is off.
+#
+# The package lists stay in the image, for the ports to install from
+# without reading the archive again; they are not exported.
+RUN set -eu; \
+    rm -f /etc/apt/sources.list /etc/apt/sources.list.d/*; \
+    printf '%s\n' \
+        'Types: deb' \
+        "URIs: http://snapshot.debian.org/archive/debian/${SNAPSHOT}" \
+        'Suites: trixie trixie-updates' \
+        'Components: main' \
+        'Check-Valid-Until: no' \
+        'Signed-By: /usr/share/keyrings/debian-archive-keyring.pgp' \
+        '' \
+        'Types: deb' \
+        "URIs: http://snapshot.debian.org/archive/debian-security/${SNAPSHOT}" \
+        'Suites: trixie-security' \
+        'Components: main' \
+        'Check-Valid-Until: no' \
+        'Signed-By: /usr/share/keyrings/debian-archive-keyring.pgp' \
+        > /etc/apt/sources.list.d/snapshot.sources; \
+    printf '%s\n' \
+        'Acquire::Retries "5";' \
+        'APT::Install-Recommends "false";' \
+        > /etc/apt/apt.conf.d/90linux-ports; \
+    apt-get update; \
+    DEBIAN_FRONTEND=noninteractive apt-get --yes dist-upgrade
+
+# The user an app runs as. The sandbox maps the user who starts it to
+# this UID and GID, whoever that is, so the entry can be in the image:
+# a program that asks who it is, as a terminal does, gets an answer.
+# Written as lines, and not with useradd, which records the day.
+RUN set -eu; \
+    echo 'app:x:1000:1000:WireOS app:/home/app:/bin/sh' >> /etc/passwd; \
+    echo 'app:x:1000:' >> /etc/group; \
+    mkdir /home/app

@@ -1,7 +1,7 @@
 # shellcheck shell=bash
 # Sourced by scripts/port.sh: removing what is in the work directory.
 #
-#: clean NAME            remove build/ of the port
+#: clean NAME            remove build/ and install/ of the port
 #: distclean NAME        remove the port's work directory, source/
 #:                       included; refuses to drop work that is not
 #:                       saved, unless --force
@@ -9,7 +9,7 @@
 cmd_clean() {
     [ $# = 1 ] || usage
     use_name "$1"
-    rm -rf "${port_work:?}/build"
+    rm -rf "${port_work:?}/build" "${port_work:?}/install"
 }
 
 cmd_distclean() {

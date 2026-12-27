@@ -3,7 +3,8 @@
 #
 #: build NAME OUT        run the port's scripts/build.sh on source/ as
 #:                       it is, to put what it builds into OUT
-#: all NAME OUT          fetch, patch, and build, each if needed
+#: all NAME OUT          fetch, patch, build the images, and build,
+#:                       each if needed
 #: check [NAME...]       verify that these ports, or all, are well
 #:                       formed, without their source
 
@@ -12,12 +13,45 @@
 #   scripts/build.sh SOURCE OUT
 #
 # SOURCE is the patched source and OUT the directory to install into,
-# both absolute: a program goes in OUT/bin. The current directory is
-# PORT_BUILD_DIR, the port's build/ in the work directory, which is
-# kept between builds and is the only place besides OUT that the recipe
-# writes to. PORT_DIR is the port's directory and PORT_NAME its name.
-# The recipe does not use the network and does not change SOURCE: the
-# build fails if git sees a change there afterwards.
+# both absolute. The current directory is PORT_BUILD_DIR, the port's
+# build/ in the work directory, which is kept between builds and is the
+# only place besides OUT that the recipe writes to. PORT_DIR is the
+# port's directory and PORT_NAME its name. The recipe does not use the
+# network and does not change SOURCE: the build fails if git sees a
+# change there afterwards.
+#
+# A port with a Containerfile is compiled in its build image, where the
+# recipe is all that has been said, and more: SOURCE and PORT_DIR are
+# read-only, there is no network, and nothing of the machine but the
+# two directories it writes to. OUT is the root of the runtime image: a
+# program goes in OUT/usr/bin. SOURCE_DATE_EPOCH is the time of the
+# base's snapshot.
+#
+# A port without one is built on the machine, with what the machine
+# has, and a program goes in OUT/bin.
+
+# Runs the recipe in the build image. What it installs is in install/
+# of the port's work directory afterwards, which is emptied first.
+build_in_image() {
+    local recipe=$1 path
+    for path in "$source" "$port_dir" "$port_work"; do
+        case "$path" in
+            *[:,]*) die "'$path' has a colon or a comma in it, which podman cannot mount" ;;
+        esac
+    done
+    rm -rf "$port_work/install"
+    mkdir -p "$port_work/build" "$port_work/install"
+    [ -e "$recipe" ] || return 0
+    # The user is root inside, which is the user who runs this outside:
+    # what the recipe writes is that user's, and it holds no capability.
+    pm run --rm --network=none --pull=never --read-only \
+        --cap-drop=all --security-opt=no-new-privileges \
+        --volume "$source:/source:ro" --volume "$port_dir:/port:ro" \
+        --volume "$port_work/build:/build" --volume "$port_work/install:/out" \
+        --workdir /build --env HOME=/build --env "SOURCE_DATE_EPOCH=$base_epoch" \
+        --env "PORT_NAME=$name" --env PORT_DIR=/port --env PORT_BUILD_DIR=/build \
+        "$build_image" /port/scripts/build.sh /source /out < /dev/null
+}
 
 cmd_build() {
     [ $# = 2 ] || usage
@@ -26,22 +60,33 @@ cmd_build() {
     [ -n "$(sg rev-parse -q --verify refs/ports/applied 2> /dev/null)" ] ||
         die "the patches of $name are not applied: run scripts/port.sh patch $name"
     local recipe=$port_dir/scripts/build.sh out before
-    if [ ! -e "$recipe" ]; then
+    if [ -e "$recipe" ] && { [ ! -f "$recipe" ] || [ ! -x "$recipe" ]; }; then
+        die "$recipe is not an executable file"
+    fi
+    if has_images; then
+        load_base
+        port_images
+        require_images
+    elif [ ! -e "$recipe" ]; then
         echo "$name: no scripts/build.sh, nothing to build"
         return
-    fi
-    if [ ! -f "$recipe" ] || [ ! -x "$recipe" ]; then
-        die "$recipe is not an executable file"
     fi
     mkdir -p "$2" "$port_work/build"
     out=$(cd "$2" && pwd)
     before=$(sg status --porcelain --untracked-files=all)
-    (
-        cd "$port_work/build"
-        PORT_NAME=$name PORT_DIR=$port_dir PORT_BUILD_DIR=$port_work/build "$recipe" "$source" "$out"
-    ) || die "the build of $name failed"
+    if has_images; then
+        build_in_image "$recipe" || die "the build of $name failed"
+    else
+        (
+            cd "$port_work/build"
+            PORT_NAME=$name PORT_DIR=$port_dir PORT_BUILD_DIR=$port_work/build "$recipe" "$source" "$out"
+        ) || die "the build of $name failed"
+    fi
     [ "$(sg status --porcelain --untracked-files=all)" = "$before" ] ||
         die "the build of $name changed its source: a recipe writes only to its build directory and to OUT"
+    if has_images; then
+        export_port "$out"
+    fi
 }
 
 cmd_all() {
@@ -60,6 +105,9 @@ Save it with scripts/port.sh save $name, or drop it with patch --force."
         cmd_patch "$name"
     elif [ -n "$unsaved" ]; then
         echo "$name: building source/ as it is, with work that is not saved" >&2
+    fi
+    if has_images; then
+        cmd_image "$name"
     fi
     cmd_build "$name" "$2"
 }

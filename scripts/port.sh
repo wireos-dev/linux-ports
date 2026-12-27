@@ -15,6 +15,7 @@
 #   source/   the upstream source, a git repository, with the port's
 #             patches and files on the branch "port"
 #   build/    what the port's build recipe keeps between builds
+#   install/  what the recipe of a port with container images installed
 #
 # The source is not trusted. Nothing from it is run by any subcommand
 # but build and all, which run the port's own recipe. Git is run without
@@ -52,9 +53,14 @@ usage() {
 
 # Directories to remove when the script exits, however it does.
 cleanup_dirs=()
+# Containers that an export made, to remove likewise.
+export_containers=()
 cleanup() {
     for dir in "${cleanup_dirs[@]}"; do
         rm -rf "$dir"
+    done
+    for container in "${export_containers[@]}"; do
+        podman --log-level=error rm --force "$container" > /dev/null 2>&1 || true
     done
 }
 trap cleanup EXIT
@@ -90,7 +96,7 @@ check_name() {
         die "invalid port name '$1': a name is lower-case letters, digits, and + . _ -, and starts with a letter or a digit"
     fi
     case "$1" in
-        scripts | docs | tests | work) die "'$1' cannot name a port: this repository has a directory of that name" ;;
+        scripts | docs | tests | work | base) die "'$1' cannot name a port: this repository has a directory of that name" ;;
     esac
 }
 
@@ -117,20 +123,19 @@ use_name() {
     fi
 }
 
-# Reads port.toml of port $1 into port_name, port_upstream, port_commit,
-# port_sha256, port_license, and port_summary. The file is a subset of
-# TOML that any TOML parser reads the same way: comments, blank lines,
-# and lines of the form key = "value" with no escapes, each of the six
-# keys once.
-load_port() {
-    use_name "$1"
-    local file=$port_dir/port.toml
-    if [ -L "$port_dir" ] || [ ! -f "$file" ] || [ -L "$file" ]; then
-        die "there is no port '$name': $file is not a file"
-    fi
+# Reads the file $1 into variables named $2_KEY: one for each key of $3,
+# all required, and of $4, all optional, the keys separated by spaces. A
+# key that is not given is left as the empty string. The file is a
+# subset of TOML that any TOML parser reads the same way: comments,
+# blank lines, and lines of the form key = "value" with no escapes, each
+# key once.
+read_toml() {
+    local file=$1 prefix=$2 required=" $3 " optional=" ${4-} "
     local line key value number=0 seen=" "
     local pattern='^([a-z][a-z0-9_]*) = "([^"\\]*)"$'
-    port_name="" port_upstream="" port_commit="" port_sha256="" port_license="" port_summary=""
+    for key in $required $optional; do
+        printf -v "${prefix}_$key" %s ""
+    done
     while IFS= read -r line || [ -n "$line" ]; do
         number=$((number + 1))
         case "$line" in
@@ -144,22 +149,35 @@ load_port() {
         if [[ $value =~ [[:cntrl:]] ]]; then
             die "$file:$number: control character in the value of $key"
         fi
-        case "$key" in
-            name | upstream | commit | sha256 | license | summary) ;;
+        case "$required$optional" in
+            *" $key "*) ;;
             *) die "$file:$number: unknown key '$key'" ;;
         esac
         case "$seen" in
             *" $key "*) die "$file:$number: '$key' is given twice" ;;
         esac
         seen="$seen$key "
-        printf -v "port_$key" %s "$value"
+        printf -v "${prefix}_$key" %s "$value"
     done < "$file"
-    for key in name upstream commit sha256 license summary; do
+    for key in $required; do
         case "$seen" in
             *" $key "*) ;;
             *) die "$file: '$key' is missing" ;;
         esac
     done
+}
+
+# Reads port.toml of port $1 into port_name, port_upstream, port_commit,
+# port_sha256, port_license, port_summary, and port_program, which is
+# empty when the port does not give it.
+load_port() {
+    use_name "$1"
+    local file=$port_dir/port.toml pattern
+    if [ -L "$port_dir" ] || [ ! -f "$file" ] || [ -L "$file" ]; then
+        die "there is no port '$name': $file is not a file"
+    fi
+    port_name="" port_upstream="" port_commit="" port_sha256="" port_license="" port_summary="" port_program=""
+    read_toml "$file" port "name upstream commit sha256 license summary" "program"
     [ "$port_name" = "$name" ] || die "$file: name is '$port_name', but the directory is '$name'"
     check_upstream "$port_upstream"
     check_commit "$port_commit"
@@ -168,6 +186,18 @@ load_port() {
     pattern='^[A-Za-z0-9.+() -]+$'
     [[ $port_license =~ $pattern ]] || die "$file: license is not an SPDX expression"
     [ -n "$port_summary" ] || die "$file: summary is empty"
+    # The program is a path in the image, which the launcher service
+    # starts: absolute, and with no component that leads elsewhere.
+    pattern='^(/[A-Za-z0-9_+-][A-Za-z0-9._+-]*)+$'
+    if [ -n "$port_program" ] && ! [[ $port_program =~ $pattern ]]; then
+        die "$file: program is not an absolute path of letters, digits, and + . _ -, with no component that starts with a dot"
+    fi
+    if [ -e "$port_dir/Containerfile" ] && [ -z "$port_program" ]; then
+        die "$file: 'program' is missing, and the port has a Containerfile: it names the program in the image"
+    fi
+    if [ ! -e "$port_dir/Containerfile" ] && [ -n "$port_program" ]; then
+        die "$file: 'program' names a program in an image, and the port has no Containerfile"
+    fi
 }
 
 # Prints the name of every port, in order.

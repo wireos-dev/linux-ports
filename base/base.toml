@@ -1,0 +1,11 @@
+# The base of every port's container image: Debian's binary packages,
+# pinned. This is the one place that names them.
+#
+# debian is the image the base starts from, by the digest of its
+# manifest list, which names the image of every architecture. snapshot
+# is the time at which snapshot.debian.org is read: every package that
+# an image installs has the version the archive had then. The image
+# above was made from the archive at that time, so the base upgrades
+# nothing. Move both together.
+debian = "docker.io/library/debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979"
+snapshot = "20261218T000000Z"
