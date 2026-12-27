@@ -44,7 +44,7 @@ ports 那样的分类（`x11/st`）留出空间，目前还没有使用分类。
 | 路径 | 内容 |
 |---|---|
 | `scripts/port.sh` | 处理单个 port：`fetch`、`patch`、`save`、`status`、`image`、`build`、`rebase`、`new`，以及下文提到的其他子命令。每个子命令是 `scripts/lib/` 中的一个文件 |
-| `lib/` | port 共用的东西。`lib/viewwire-c` 是给用 C 编写的 port 使用的 ViewWire protocol：message 是在构建 port 时由 ViewWire 的 `.proto` 文件生成的 |
+| `lib/` | port 共用的东西。`lib/viewwire-c` 是给用 C 编写的 port 使用的 ViewWire protocol：message 是在构建 port 时由 ViewWire 的 `.proto` 文件生成的。`lib/wireos-c` 是给 C port 使用的 WireOS system channel，用于 app 的菜单 |
 | `base/` | 每个 port 的 image 共用的 base image：`base.toml` 用 image 的 digest 和 snapshot 的时间固定 Debian 的版本，`Containerfile` 用来构建它 |
 | `scripts/rootfs.sh` | 把 image 的归档文件做成目录中的 root file system；由 `scripts/port.sh build` 调用 |
 | `scripts/build.sh [--force] DIR [NAME...]`、`scripts/check.sh`、`scripts/clean.sh`、`scripts/set-version.sh VERSION` | WireOS 用来构建、检查、清理每个仓库，并赋予它系统版本的四个脚本。对这个仓库，WireOS 还会调用 `scripts/build.sh --list DIR`，并在删除自己的 `out/` 之前调用 `scripts/port.sh unsaved` |
@@ -223,7 +223,8 @@ scripts/port.sh new NAME UPSTREAM COMMIT
 recipe 还可以读取另外两个目录，各自在存在时才提供。`PORTS_LIB_DIR` 是这个
 仓库的 `lib/`，也就是 port 共用的东西：
 [`lib/viewwire-c`](../../../lib/viewwire-c/README.md) 是给用 C 编写的 port
-使用的 ViewWire protocol。`VIEWWIRE_PROTO_DIR` 是某个 ViewWire checkout 的
+使用的 ViewWire protocol，[`lib/wireos-c`](../../../lib/wireos-c/README.md)
+是给它使用的 WireOS system channel。`VIEWWIRE_PROTO_DIR` 是某个 ViewWire checkout 的
 `proto/`，里面有 protocol 的 `.proto` 文件：这个 checkout 由 `VIEWWIRE_DIR`
 指定，WireOS 会为它构建的每个仓库设置这个变量；没有设置时，则是这个
 仓库旁边的 `viewwire/`，也就是 WireOS 放置它的位置。port 在构建时由

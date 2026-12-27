@@ -47,7 +47,7 @@ The rest is the mechanism:
 | Path | Contents |
 |---|---|
 | `scripts/port.sh` | Works on one port: `fetch`, `patch`, `save`, `status`, `image`, `build`, `rebase`, `new`, and the others below. Each subcommand is a file of `scripts/lib/` |
-| `lib/` | What ports share. `lib/viewwire-c` is the ViewWire protocol for a port written in C: the messages are generated from ViewWire's `.proto` file when a port is built |
+| `lib/` | What ports share. `lib/viewwire-c` is the ViewWire protocol for a port written in C: the messages are generated from ViewWire's `.proto` file when a port is built. `lib/wireos-c` is WireOS's system channel for one, for an app's menu |
 | `base/` | The base image that the images of every port start from: `base.toml` pins Debian by the digest of its image and by the time of its snapshot, and `Containerfile` builds it |
 | `scripts/rootfs.sh` | Makes a root file system in a directory of an image's archive; `scripts/port.sh build` calls it |
 | `scripts/build.sh [--force] DIR [NAME...]`, `scripts/check.sh`, `scripts/clean.sh`, `scripts/set-version.sh VERSION` | What WireOS builds, checks, and cleans every repository through, and gives it the version of the system with. Of this repository it also calls `scripts/build.sh --list DIR`, and `scripts/port.sh unsaved` before it removes its `out/` |
@@ -243,7 +243,8 @@ afterwards.
 A recipe may read two more directories, each if it exists.
 `PORTS_LIB_DIR` is `lib/` of this repository, what ports share:
 [`lib/viewwire-c`](lib/viewwire-c/README.md) is the ViewWire protocol
-for a port in C. `VIEWWIRE_PROTO_DIR` is `proto/` of a checkout of
+for a port in C, and [`lib/wireos-c`](lib/wireos-c/README.md) WireOS's
+system channel for one. `VIEWWIRE_PROTO_DIR` is `proto/` of a checkout of
 ViewWire, which holds the `.proto` file of the protocol: the checkout
 that `VIEWWIRE_DIR` names, as WireOS sets it for every repository it
 builds, or else `viewwire/` beside this repository, which is where

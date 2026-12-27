@@ -44,7 +44,7 @@ registry 和 `scripts/make-ports.sh linux-ports/st` 中都這樣稱呼它，為�
 | 路徑 | 內容 |
 |---|---|
 | `scripts/port.sh` | 處理單一 port：`fetch`、`patch`、`save`、`status`、`image`、`build`、`rebase`、`new`，以及下文提到的其他子命令。每個子命令是 `scripts/lib/` 中的一個檔案 |
-| `lib/` | port 共用的東西。`lib/viewwire-c` 是給以 C 撰寫的 port 使用的 ViewWire protocol：message 是在建置 port 時由 ViewWire 的 `.proto` 檔產生的 |
+| `lib/` | port 共用的東西。`lib/viewwire-c` 是給以 C 撰寫的 port 使用的 ViewWire protocol：message 是在建置 port 時由 ViewWire 的 `.proto` 檔產生的。`lib/wireos-c` 是給 C port 使用的 WireOS system channel，用於 app 的選單 |
 | `base/` | 每個 port 的 image 共同的 base image：`base.toml` 以 image 的 digest 和 snapshot 的時間固定 Debian 的版本，`Containerfile` 用來建置它 |
 | `scripts/rootfs.sh` | 把 image 的封存檔做成目錄中的 root file system；由 `scripts/port.sh build` 呼叫 |
 | `scripts/build.sh [--force] DIR [NAME...]`、`scripts/check.sh`、`scripts/clean.sh`、`scripts/set-version.sh VERSION` | WireOS 用來建置、檢查、清理每個 repository，並賦予它系統版本的四個 script。對這個 repository，WireOS 還會呼叫 `scripts/build.sh --list DIR`，並在移除自己的 `out/` 之前呼叫 `scripts/port.sh unsaved` |
@@ -224,7 +224,8 @@ scripts/port.sh new NAME UPSTREAM COMMIT
 recipe 還可以讀取另外兩個目錄，各自在存在時才提供。`PORTS_LIB_DIR` 是這個
 repository 的 `lib/`，也就是 port 共用的東西：
 [`lib/viewwire-c`](../../../lib/viewwire-c/README.md) 是給以 C 撰寫的 port
-使用的 ViewWire protocol。`VIEWWIRE_PROTO_DIR` 是某個 ViewWire checkout 的
+使用的 ViewWire protocol，[`lib/wireos-c`](../../../lib/wireos-c/README.md)
+是給它使用的 WireOS system channel。`VIEWWIRE_PROTO_DIR` 是某個 ViewWire checkout 的
 `proto/`，裡面有 protocol 的 `.proto` 檔：這個 checkout 由 `VIEWWIRE_DIR`
 指定，WireOS 會為它建置的每個 repository 設定這個變數；沒有設定時，則是這個
 repository 旁邊的 `viewwire/`，也就是 WireOS 放置它的位置。port 在建置時由
