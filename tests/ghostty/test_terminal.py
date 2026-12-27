@@ -502,7 +502,7 @@ def pick(t, item):
 # Ghostty's default colors, which are theme.0.
 THEMES = []
 POPULAR = ["Ghostty", "Dracula", "Nord", "Solarized Dark", "Solarized Light", "Catppuccin Mocha",
-           "Catppuccin Latte", "Gruvbox Dark", "Tokyo Night", "Rosé Pine"]
+           "Gruvbox Dark", "Tokyo Night"]
 
 
 def theme_id(name):

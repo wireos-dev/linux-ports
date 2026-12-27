@@ -185,14 +185,17 @@ still work.
   no file. A menu holds at most 64 items, so it does not list them:
   - **Theme:** *name*, a radio group whose heading is the theme in use:
     Ghostty's default, Dracula, Nord, Solarized Dark, Solarized Light,
-    Catppuccin Mocha, Catppuccin Latte, Gruvbox Dark, Tokyo Night, and
-    Rosé Pine, those of them the image has.
+    Catppuccin Mocha, Gruvbox Dark, and Tokyo Night, those of them the
+    image has.
   - **All Themes:** *n* **of 1244**: Next, Previous, Next Letter, and
     Previous Letter, which step through every theme from A to Z,
     whatever the case, and wrap around. Each item names the theme it
     goes to, as "Next: Dracula+".
 
-  That is 17 items, in rows that fit a screen without scrolling. A
+  That is 15 items. The system UI does not scroll a menu, and draws
+  this one some 590 logical pixels high, which an iPad's screen holds
+  and a screen under about 640 does not; a long name is cut at the
+  menu's edge, not ended with an ellipsis. A
   theme sets the terminal's default background, foreground, cursor, the
   colors of the palette the file names, and the color of the character
   under a block cursor (`cursor-text`); the rest of the palette is

@@ -17,6 +17,8 @@
  * The themes: Ghostty's default colors first, which are no file, then
  * Ghostty's theme files, A to Z. The menu shows a few that are widely
  * used, with the labels people know them by, and steps through all.
+ * The system UI does not scroll a menu: with these, it is 15 items,
+ * some 590 logical pixels high, which an iPad's screen holds.
  */
 static ThemeList list;
 static const char *themedir = THEME_DIR;
@@ -29,10 +31,8 @@ static const struct {
 	{ "iTerm2 Solarized Dark", "Solarized Dark" },
 	{ "iTerm2 Solarized Light", "Solarized Light" },
 	{ "Catppuccin Mocha", "Catppuccin Mocha" },
-	{ "Catppuccin Latte", "Catppuccin Latte" },
 	{ "Gruvbox Dark", "Gruvbox Dark" },
 	{ "TokyoNight", "Tokyo Night" },
-	{ "Rose Pine", "Rosé Pine" },
 };
 #define NPOPULAR ((int)(sizeof(popular) / sizeof(popular[0])))
 
