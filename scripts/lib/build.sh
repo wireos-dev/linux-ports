@@ -4,7 +4,11 @@
 #: build NAME OUT        run the port's scripts/build.sh on source/ as
 #:                       it is, to put what it builds into OUT
 #: all NAME OUT          fetch, patch, build the images, and build,
-#:                       each if needed
+#:                       each if needed; a port whose image in OUT was
+#:                       built from the same inputs is left as it is,
+#:                       unless --force
+#: built OUT [NAME...]   say, for these ports or for all, whether the
+#:                       image in OUT is up to date
 #: check [NAME...]       verify that these ports, or all, are well
 #:                       formed, without their source
 
@@ -125,10 +129,108 @@ cmd_build() {
     fi
 }
 
+# Prints the lines that stand for the files under directory $1: the
+# permissions, the SHA-256, and the path of each file, and the target
+# of each symbolic link. A README.md is passed over: it changes nothing
+# that is built.
+tree_lines() {
+    [ -d "$1" ] || return 0
+    (
+        cd "$1"
+        find . -type f ! -name README.md -print0 | sort -z | xargs -0 -r stat --format '%a %n'
+        find . -type f ! -name README.md -print0 | sort -z | xargs -0 -r sha256sum
+        find . -type l -printf '%p -> %l\n' | sort
+    )
+}
+
+# Prints the tree of source/ as it is, files that are not committed
+# included, without changing its index.
+source_tree() {
+    local index
+    index=$(mktemp "$port_work/index.XXXXXX")
+    cleanup_dirs+=("$index")
+    cp "$source/.git/index" "$index" 2> /dev/null || rm -f "$index"
+    GIT_INDEX_FILE=$index sg add --all > /dev/null
+    GIT_INDEX_FILE=$index sg write-tree
+    rm -f "$index"
+}
+
+# Prints the digest of everything the image of the port that load_port
+# chose is built from:
+#
+#   the port     its directory: port.toml, patches/, files/, the
+#                Containerfile, and scripts/
+#   the base     base/, which pins Debian and its packages
+#   lib/         what ports share, such as the ViewWire protocol in C
+#   the protocol proto/ of ViewWire, as shared_dirs finds it
+#   the scripts  scripts/ here, which build and export
+#   the source   only while source/ has work that is not saved: its
+#                tree as it is. Saved, it is what the port says.
+#
+# The first line is raised when what the digest covers changes. No
+# image, no network, and no source is needed to know it, so a port that
+# is up to date costs nothing but this.
+inputs_digest() {
+    shared_dirs
+    {
+        echo "linux-ports inputs 1"
+        echo "port"
+        tree_lines "$port_dir"
+        echo "base"
+        tree_lines "$ports_dir/base"
+        echo "lib"
+        tree_lines "$shared_lib"
+        echo "proto"
+        tree_lines "$viewwire_proto"
+        echo "scripts"
+        tree_lines "$scripts"
+        if has_source && [ -n "$(unsaved_work)" ]; then
+            echo "source $(source_tree)"
+        fi
+    } | sha256sum | cut -d' ' -f1
+}
+
+# Whether the image of the port in $1/images was built from the inputs
+# as they are now.
+is_up_to_date() {
+    local manifest=$1/images/$repository_name/$name/manifest.toml
+    [ -f "$manifest" ] && [ "$(manifest_value "$manifest" inputs_sha256)" = "$(inputs_digest)" ]
+}
+
+cmd_built() {
+    [ $# -ge 1 ] || usage
+    local out=$1 names each
+    shift
+    names=("$@")
+    if [ $# = 0 ]; then
+        mapfile -t names < <(port_names)
+    fi
+    for each in "${names[@]}"; do
+        load_port "$each"
+        if ! has_images; then
+            echo "$name: has no image"
+        elif [ ! -e "$out/images/$repository_name/$name/manifest.toml" ]; then
+            echo "$name: not built"
+        elif is_up_to_date "$out"; then
+            echo "$name: up to date"
+        else
+            echo "$name: out of date"
+        fi
+    done
+}
+
 cmd_all() {
     [ $# = 2 ] || usage
     load_port "$1"
     local unsaved applied
+    # Here --force is to build what is up to date. It is not passed on
+    # to patch, where it drops work, or to image, where it builds
+    # without the cache.
+    if has_images && ! $force && is_up_to_date "$2"; then
+        echo "$name: up to date in $2/images/$repository_name/$name"
+        return
+    fi
+    force=false
     if ! is_fetched; then
         cmd_fetch "$name"
     fi

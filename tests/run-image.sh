@@ -6,7 +6,7 @@
 #
 #   tests/run-image.sh DIR [ARGUMENT...]
 #
-# DIR is an image as scripts/port.sh build exports it, OUT/images/NAME.
+# DIR is an image as scripts/port.sh build exports it, OUT/images/linux-ports/NAME.
 # The program is the one its manifest names, or IMAGE_PROGRAM. Its
 # standard input is this script's: for an app, the socket to the
 # display. See docs/images.md for what each argument is for.

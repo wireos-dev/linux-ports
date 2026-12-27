@@ -23,6 +23,12 @@ port() {
     "$repository/scripts/port.sh" "$@"
 }
 
+# What `status` says of the ports, without the line that names the work
+# directory, which is another in every test.
+port_states() {
+    port status "$@" | sed 1d
+}
+
 fail() {
     echo "$*" >&2
     exit 1

@@ -1,9 +1,10 @@
 # shellcheck shell=bash
 # Sourced by scripts/port.sh: what state a port's source is in.
 #
-#: status [NAME...]      say, for these ports or for all, whether the
-#:                       source is fetched, whether the patches are
-#:                       applied, and what in source/ is not saved
+#: status [NAME...]      say where the work directory is and, for
+#:                       these ports or for all, whether the source is
+#:                       fetched, whether the patches are applied, and
+#:                       what in source/ is not saved
 #: unsaved [NAME...]     list the ports, of these or of all in the work
 #:                       directory, whose source/ has work that is not
 #:                       saved, and fail if there is one
@@ -55,6 +56,8 @@ cmd_status() {
     if [ $# = 0 ]; then
         mapfile -t names < <(port_names)
     fi
+    # Where the sources are is never a surprise.
+    echo "work directory: $work_dir"
     for each in "${names[@]}"; do
         load_port "$each"
         port_status

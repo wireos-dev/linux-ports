@@ -29,7 +29,7 @@ test_rebase_moves_the_port_to_a_new_commit() {
     must_contain "From: A Developer <developer@example.org>" "$after"
     [ "$before" != "$after" ] || fail "the patch did not change"
     must_equal "$(cat "$PORTS_DIR/demo/files/note.txt")" "added whole"
-    must_equal "$(port status demo)" "demo
+    must_equal "$(port_states demo)" "demo
   upstream: fetched at $third_commit
   patches:  applied
   work:     nothing unsaved"

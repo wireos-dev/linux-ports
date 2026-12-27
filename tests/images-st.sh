@@ -25,7 +25,7 @@ run_in() {
 
 images_st_is_compiled_exported_and_run() {
     use_repository
-    local out=$case_dir/out image=$case_dir/out/images/st base=$case_dir/out/images/base
+    local out=$case_dir/out image=$case_dir/out/images/linux-ports/st base=$case_dir/out/images/linux-ports/base
     port all st "$out"
 
     # st runs in its own root file system, in the sandbox. It exits
@@ -117,11 +117,11 @@ images_st_is_a_terminal() {
     use_repository
     local out=$case_dir/out
     port all st "$out"
-    terminal_tests "$out/images/st" --scratch "$case_dir/release" ||
+    terminal_tests "$out/images/linux-ports/st" --scratch "$case_dir/release" ||
         fail "the tests of the terminal failed: see above"
     # Again with the build that has AddressSanitizer and UBSan, which
     # the recipe leaves in the build directory: a report fails a test.
-    terminal_tests "$out/images/st" --scratch "$case_dir/sanitized" \
+    terminal_tests "$out/images/linux-ports/st" --scratch "$case_dir/sanitized" \
         --program "$PORTS_WORK_DIR/st/build/asan/src/st" ||
         fail "the tests of the terminal failed with the sanitizers: see above"
 }
@@ -151,7 +151,7 @@ command -v cc > "$2/probe/cc"
 exit 0
 END
     port all demo "$case_dir/out"
-    local image=$case_dir/out/images/demo
+    local image=$case_dir/out/images/linux-ports/demo
     must_equal "$(cat "$image/rootfs/probe/interfaces")" lo
     [ ! -e "$image/rootfs/probe/network" ] || fail "the recipe reached the network"
     [ ! -e "$image/rootfs/probe/written" ] || fail "the recipe wrote outside its build directory and OUT"
@@ -183,12 +183,12 @@ images_two_builds_export_the_same_tree() {
     port build st "$case_dir/two"
     local each
     for each in base st; do
-        diff "$case_dir/one/images/$each/files" "$case_dir/two/images/$each/files" ||
+        diff "$case_dir/one/images/linux-ports/$each/files" "$case_dir/two/images/linux-ports/$each/files" ||
             fail "the files of $each differ between two builds"
-        diff "$case_dir/one/images/$each/packages" "$case_dir/two/images/$each/packages" ||
+        diff "$case_dir/one/images/linux-ports/$each/packages" "$case_dir/two/images/linux-ports/$each/packages" ||
             fail "the packages of $each differ between two builds"
-        diff "$case_dir/one/images/$each/setuid" "$case_dir/two/images/$each/setuid"
-        must_equal "$(cd "$case_dir/one/images/$each/rootfs" && find . -printf '%p %m %T@ %l\n' | sort | sha256sum)" \
-            "$(cd "$case_dir/two/images/$each/rootfs" && find . -printf '%p %m %T@ %l\n' | sort | sha256sum)"
+        diff "$case_dir/one/images/linux-ports/$each/setuid" "$case_dir/two/images/linux-ports/$each/setuid"
+        must_equal "$(cd "$case_dir/one/images/linux-ports/$each/rootfs" && find . -printf '%p %m %T@ %l\n' | sort | sha256sum)" \
+            "$(cd "$case_dir/two/images/linux-ports/$each/rootfs" && find . -printf '%p %m %T@ %l\n' | sort | sha256sum)"
     done
 }

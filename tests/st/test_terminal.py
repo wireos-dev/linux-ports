@@ -1,7 +1,7 @@
 """The tests of the port st as a terminal, run by tests/images-st.sh:
 
     uv run --with protobuf --with grpcio-tools tests/st/test_terminal.py \\
-        --image OUT/images/st --proto VIEWWIRE/proto --scratch DIR \\
+        --image OUT/images/linux-ports/st --proto VIEWWIRE/proto --scratch DIR \\
         [--program FILE] [--record DIR] [PATTERN]
 
 Each test starts the port in its image, as the launcher service will,

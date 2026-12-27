@@ -205,11 +205,11 @@ test_build_compiles_without_network_and_exports() {
     must_equal "$(grep -c -v -- --network=none <<< "$(grep -E '^(run|create)' "$case_dir/podman.log")")" 0
 
     # The image is a directory, with the program in it and not in bin.
-    local image=$case_dir/out/images/demo
+    local image=$case_dir/out/images/linux-ports/demo
     must_contain two "$(cat "$image/rootfs/usr/bin/demo")"
     [ ! -e "$case_dir/out/bin" ] || fail "something was put in bin"
     [ ! -e "$image/rootfs/install" ] || fail "podman's mount point is in the image"
-    must_equal "$(ls "$case_dir/out/images")" "base
+    must_equal "$(ls "$case_dir/out/images/linux-ports")" "base
 demo"
     must_equal "$(ls "$image")" "files
 manifest.toml
@@ -233,9 +233,9 @@ setuid"
     must_equal "$(grep -c -v '^[a-z0-9_]* = "[^"\\]*"$' "$image/manifest.toml")" 0
 
     # What the base has is one file, in both.
-    must_equal "$(stat -c %i "$image/rootfs/usr/bin/hello")" "$(stat -c %i "$case_dir/out/images/base/rootfs/usr/bin/hello")"
+    must_equal "$(stat -c %i "$image/rootfs/usr/bin/hello")" "$(stat -c %i "$case_dir/out/images/linux-ports/base/rootfs/usr/bin/hello")"
     must_equal "$(stat -c %h "$image/rootfs/usr/bin/demo")" 1
-    must_contain 'name = "base"' "$(cat "$case_dir/out/images/base/manifest.toml")"
+    must_contain 'name = "base"' "$(cat "$case_dir/out/images/linux-ports/base/manifest.toml")"
 
     # Built again, it is the same, and the base is not exported again.
     local files exports
@@ -257,7 +257,7 @@ test_build_fails_without_the_program() {
     port image demo
     must_fail port build demo "$case_dir/out"
     must_contain "has no program /usr/bin/other"
-    [ ! -e "$case_dir/out/images/demo" ] || fail "an image without its program was exported"
+    [ ! -e "$case_dir/out/images/linux-ports/demo" ] || fail "an image without its program was exported"
 }
 
 test_all_builds_the_images_too() {
@@ -266,6 +266,122 @@ test_all_builds_the_images_too() {
     fake_podman
     write_image_port
     port all demo "$case_dir/out"
-    must_contain two "$(cat "$case_dir/out/images/demo/rootfs/usr/bin/demo")"
+    must_contain two "$(cat "$case_dir/out/images/linux-ports/demo/rootfs/usr/bin/demo")"
     must_equal "$(grep -c '^build' "$case_dir/podman.log")" 3
+}
+
+# How many times the stand-in podman was asked to export an image.
+exports() {
+    grep -c '^export' "$case_dir/podman.log" || true
+}
+
+test_all_leaves_an_image_that_is_up_to_date() {
+    make_upstream
+    write_port
+    fake_podman
+    write_image_port
+    local out=$case_dir/out manifest
+    must_equal "$(port built "$out")" "demo: not built"
+    port all demo "$out"
+    manifest=$out/images/linux-ports/demo/manifest.toml
+    must_equal "$(grep -c '^inputs_sha256 = "[0-9a-f]\{64\}"$' "$manifest")" 1
+    must_equal "$(port built "$out")" "demo: up to date"
+
+    # Nothing is asked of podman, and nothing is fetched or patched:
+    # neither the images nor the source is needed to know it.
+    local calls before
+    calls=$(wc -l < "$case_dir/podman.log")
+    before=$(stat -c %i "$out/images/linux-ports/demo")
+    rm -rf "$PORTS_WORK_DIR" "$case_dir/podman"/*
+    must_contain "demo: up to date" "$(port all demo "$out")"
+    must_equal "$(wc -l < "$case_dir/podman.log")" "$calls"
+    must_equal "$(stat -c %i "$out/images/linux-ports/demo")" "$before"
+    [ ! -e "$PORTS_WORK_DIR/demo" ] || fail "the source was fetched"
+
+    # With --force it is built all the same, with the cache of podman
+    # and without dropping anything.
+    port all --force demo "$out"
+    [ "$(stat -c %i "$out/images/linux-ports/demo")" != "$before" ] || fail "it was not built again"
+    ! grep -q -- --no-cache "$case_dir/podman.log" || fail "the images were built without the cache"
+    must_equal "$(port built "$out")" "demo: up to date"
+}
+
+test_an_image_is_out_of_date_when_one_of_its_inputs_changes() {
+    make_upstream
+    write_port
+    fake_podman
+    write_image_port
+    mkdir -p "$PORTS_DIR/lib/shared" "$case_dir/viewwire/proto"
+    echo one > "$PORTS_DIR/lib/shared/code.c"
+    echo one > "$case_dir/viewwire/proto/viewwire.proto"
+    export VIEWWIRE_DIR=$case_dir/viewwire
+    local out=$case_dir/out count
+    port all demo "$out"
+    count=$(exports)
+
+    # Each of these is an input: the image is built again, once.
+    changed() {
+        must_equal "$(port built "$out")" "demo: out of date"
+        port all demo "$out" > /dev/null
+        count=$((count + 1))
+        must_equal "$(exports)" "$count"
+        must_equal "$(port built "$out")" "demo: up to date"
+    }
+    echo "# changed" >> "$PORTS_DIR/demo/scripts/build.sh"
+    changed
+    echo "# changed" >> "$PORTS_DIR/demo/Containerfile"
+    changed
+    chmod 700 "$PORTS_DIR/demo/scripts/build.sh"
+    changed
+    echo two > "$PORTS_DIR/lib/shared/code.c"
+    changed
+    echo two > "$case_dir/viewwire/proto/viewwire.proto"
+    changed
+    # A new base is exported too.
+    echo "# changed" >> "$PORTS_DIR/base/Containerfile"
+    count=$((count + 1))
+    changed
+    # Work in source/ that is not saved is built, and is an input.
+    echo six >> "$source/lines.txt"
+    changed 2> /dev/null
+    must_contain six "$(cat "$out/images/linux-ports/demo/rootfs/usr/bin/demo")"
+    echo untracked > "$source/new.txt"
+    changed 2> /dev/null
+    # Saved, the port has changed, and the source is as the port says.
+    git -C "$source" add --all
+    git -C "$source" commit --quiet --message "Add a line"
+    port save demo
+    changed
+
+    # These are not: a README, and the time of a file.
+    echo "More." >> "$PORTS_DIR/demo/README.md"
+    touch "$PORTS_DIR/demo/port.toml"
+    must_equal "$(port built "$out")" "demo: up to date"
+}
+
+test_the_repository_builds_the_ports_that_are_named() {
+    make_upstream
+    write_port
+    fake_podman
+    write_image_port
+    cp -R "$PORTS_DIR/demo" "$PORTS_DIR/other"
+    sed -i 's/^name = "demo"/name = "other"/' "$PORTS_DIR/other/port.toml"
+    local out=$case_dir/out
+    must_contain "Built demo into $out" "$("$repository/scripts/build.sh" "$out" demo)"
+    must_equal "$("$repository/scripts/build.sh" --list "$out")" "demo: up to date
+other: not built"
+    [ ! -e "$PORTS_WORK_DIR/other" ] || fail "a port that was not named was fetched"
+    # Named again, it is not built again; with --force it is.
+    local count
+    count=$(exports)
+    "$repository/scripts/build.sh" "$out" demo
+    must_equal "$(exports)" "$count"
+    "$repository/scripts/build.sh" --force "$out" demo
+    must_equal "$(exports)" $((count + 1))
+    # Without a name, every port is built.
+    "$repository/scripts/build.sh" "$out"
+    must_equal "$("$repository/scripts/build.sh" --list "$out")" "demo: up to date
+other: up to date"
+    must_fail "$repository/scripts/build.sh" "$out" none
+    must_fail "$repository/scripts/build.sh" --list
 }

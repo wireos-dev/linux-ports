@@ -14,7 +14,7 @@ test_the_repository_builds_every_port() {
 
 test_the_repository_builds_nothing_without_ports() {
     must_contain "Built no port" "$("$repository/scripts/build.sh" "$case_dir/out")"
-    [ -d "$case_dir/out/bin" ] || fail "no bin"
+    [ -d "$case_dir/out" ] || fail "no directory"
     "$repository/scripts/clean.sh"
 }
 

@@ -9,8 +9,10 @@
 # see them all.
 #
 # A port is the directory NAME of this repository, or of PORTS_DIR. Its
-# upstream source is never there: it is in the work directory,
-# PORTS_WORK_DIR/NAME, or else work/NAME in this repository.
+# upstream source is never there: it is in the work directory, under
+# the port's name. The work directory is PORTS_WORK_DIR; or else, when
+# this repository is checked out in a WireOS tree, out/linux-ports of
+# that tree; or else work/ in this repository. `status` prints it.
 #
 #   source/   the upstream source, a git repository, with the port's
 #             patches and files on the branch "port"
@@ -29,7 +31,33 @@ unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY \
 
 scripts=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 ports_dir=$(cd "${PORTS_DIR:-$scripts/..}" && pwd)
-work_dir=${PORTS_WORK_DIR:-$ports_dir/work}
+
+# What this repository is known by from outside: WireOS names a port
+# here as linux-ports/NAME, and that is where a port is under a
+# directory that other repositories of ports share: its image is
+# OUT/images/linux-ports/NAME, and its work directory in a WireOS tree
+# out/linux-ports/NAME. Inside the repository a port is its plain NAME.
+repository_name=linux-ports
+
+# Prints the work directory that is used when PORTS_WORK_DIR is not set.
+# WireOS keeps this repository two directories below its own top, as
+# world/linux-ports, and everything generated in its out/: a tree that
+# has world.lock and scripts/make-world.sh there is one, and the work
+# directory is its out/linux-ports, which is what WireOS itself sets, so
+# a port that is worked on by hand and one that WireOS builds are the
+# same files. Anywhere else, and for another directory of ports, it is
+# work/ beside the ports.
+default_work_dir() {
+    local tree
+    if [ -z "${PORTS_DIR:-}" ] && tree=$(cd "$scripts/../../.." 2> /dev/null && pwd) &&
+        [ -f "$tree/world.lock" ] && [ -f "$tree/scripts/make-world.sh" ]; then
+        echo "$tree/out/$repository_name"
+    else
+        echo "$ports_dir/work"
+    fi
+}
+
+work_dir=${PORTS_WORK_DIR:-$(default_work_dir)}
 case "$work_dir" in
     /*) ;;
     *) work_dir=$PWD/$work_dir ;;

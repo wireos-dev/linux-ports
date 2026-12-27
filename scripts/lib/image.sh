@@ -238,9 +238,9 @@ write_manifest() {
     } > "$dir/manifest.toml"
 }
 
-# Exports the base image into $1/images/base, unless it is there.
+# Exports the base image into $1/images/linux-ports/base, unless it is there.
 export_base() {
-    local dir=$1/images/base
+    local dir=$1/images/$repository_name/base
     if [ "$(manifest_value "$dir/manifest.toml" base)" = "$(image_id "$base_image")" ]; then
         return
     fi
@@ -251,11 +251,11 @@ export_base() {
 }
 
 # Exports the runtime image of the port, with what its recipe installed,
-# into $1/images/NAME: the root file system that the app is started in,
+# into $1/images/linux-ports/NAME: the root file system that the app is started in,
 # with its manifest. Nothing is put in $1/bin: WireOS starts what is
 # there on the machine's own file system.
 export_port() {
-    local dir=$1/images/$name
+    local dir=$1/images/$repository_name/$name
     export_containers=()
     export_base "$1"
     export_image "$runtime_image" "$dir.new" "$port_work/install"
@@ -263,10 +263,17 @@ export_port() {
         [ ! -x "$dir.new/rootfs$port_program" ]; then
         die "the image of $name has no program $port_program, which port.toml names"
     fi
-    "$scripts/rootfs.sh" link "$1/images/base" "$dir.new" > /dev/null
+    "$scripts/rootfs.sh" link "$1/images/$repository_name/base" "$dir.new" > /dev/null
     write_manifest "$dir.new" "$runtime_image" "name = \"$name\"" "program = \"$port_program\"" \
-        "commit = \"$port_commit\"" "source_sha256 = \"$port_sha256\""
-    rm -rf "$dir"
+        "commit = \"$port_commit\"" "source_sha256 = \"$port_sha256\"" \
+        "inputs_sha256 = \"$(inputs_digest)\""
+    # The new image takes the place of the old in one step: an app that
+    # is started meanwhile finds one or the other, whole.
+    rm -rf "$dir.old"
+    if [ -e "$dir" ]; then
+        mv "$dir" "$dir.old"
+    fi
     mv "$dir.new" "$dir"
+    rm -rf "$dir.old"
     echo "$name: exported to $dir"
 }
