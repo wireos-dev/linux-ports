@@ -46,10 +46,10 @@
 # that is not there.
 shared_dirs() {
     shared_lib="" viewwire_proto=""
-    if [ -d "$ports_dir/lib" ] && [ ! -L "$ports_dir/lib" ]; then
-        shared_lib=$ports_dir/lib
+    if [ -d "$top_dir/lib" ] && [ ! -L "$top_dir/lib" ]; then
+        shared_lib=$top_dir/lib
     fi
-    local viewwire=${VIEWWIRE_DIR:-$ports_dir/../viewwire}
+    local viewwire=${VIEWWIRE_DIR:-$top_dir/../viewwire}
     if [ -d "$viewwire/proto" ]; then
         viewwire_proto=$(cd "$viewwire/proto" && pwd)
     fi
@@ -177,7 +177,7 @@ inputs_digest() {
         echo "port"
         tree_lines "$port_dir"
         echo "base"
-        tree_lines "$ports_dir/base"
+        tree_lines "$top_dir/base"
         echo "lib"
         tree_lines "$shared_lib"
         echo "proto"

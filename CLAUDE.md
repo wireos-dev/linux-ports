@@ -9,10 +9,15 @@ a port; read it first.
 
 ## Structure
 
-- One directory per port, named for the software: `port.toml`,
-  `patches/`, `files/`, an optional `Containerfile` and
+- One directory per port, `ports/NAME`, named for the software:
+  `port.toml`, `patches/`, `files/`, an optional `Containerfile` and
   `scripts/build.sh`, and `README.md`, which says what the port changes
-  and why.
+  and why. Only ports are in `ports/`; what they share is beside it.
+  The directory leaves room for categories (`ports/x11/st`), which are
+  not used: do not add one without being asked. `PORTS_DIR` names
+  another directory of ports, with `base/` and `lib/` beside it. The
+  one name a port cannot have is `base`, which is where the base image
+  is exported, beside the ports' images.
 - A port is built and run in container images of its own
   ([docs/images.md](docs/images.md)). `base/` is the base image they
   share, pinned in `base/base.toml`; `scripts/lib/image.sh` builds the

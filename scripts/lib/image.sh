@@ -55,7 +55,7 @@ has_images() {
 # the snapshot in seconds, which every exported file carries as its
 # time, and base_image, the name of the base image.
 load_base() {
-    local dir=$ports_dir/base file pattern s tag
+    local dir=$top_dir/base file pattern s tag
     use_podman
     for file in "$dir/base.toml" "$dir/Containerfile"; do
         if [ -L "$dir" ] || [ ! -f "$file" ] || [ -L "$file" ]; then
@@ -143,7 +143,7 @@ cmd_image() {
     has_images || die "$name has no Containerfile"
     load_base
     local replaced_images=() image
-    build_image "$base_image" "$ports_dir/base" \
+    build_image "$base_image" "$top_dir/base" \
         --build-arg "DEBIAN=$base_debian" --build-arg "SNAPSHOT=$base_snapshot"
     port_images
     build_image "$build_image" "$port_dir" --pull=never --target build --build-arg "BASE=$base_image"

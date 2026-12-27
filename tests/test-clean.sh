@@ -78,7 +78,7 @@ test_status_names_the_work_directory() {
 # Copies the scripts to $1, a checkout of this repository that is not
 # told where its work directory is, and prints the one it chooses.
 chosen_work_directory() {
-    mkdir -p "$1"
+    mkdir -p "$1/ports"
     cp -a "$repository/scripts" "$1/scripts"
     env -u PORTS_DIR -u PORTS_WORK_DIR "$1/scripts/port.sh" status | sed -n 's/^work directory: //p'
 }
@@ -107,7 +107,7 @@ test_the_work_directory_is_under_out_of_the_wireos_tree_it_is_checked_out_in() {
     must_equal "$(env -u PORTS_DIR PORTS_WORK_DIR="$case_dir/set" "$checkout/scripts/port.sh" status)" \
         "work directory: $case_dir/set"
     must_equal "$(env -u PORTS_WORK_DIR "$checkout/scripts/port.sh" status)" \
-        "work directory: $PORTS_DIR/work"
+        "work directory: $case_dir/repository/work"
 }
 
 test_status_of_every_state() {

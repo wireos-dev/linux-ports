@@ -9,9 +9,9 @@ repository=$(cd "$tests/.." && pwd)
 start_case() {
     case_dir=$1
     upstream=$case_dir/upstream
-    mkdir -p "$case_dir/ports" "$case_dir/home"
+    mkdir -p "$case_dir/repository/ports" "$case_dir/home"
     cd "$case_dir" || exit
-    export PORTS_DIR=$case_dir/ports PORTS_WORK_DIR=$case_dir/work
+    export PORTS_DIR=$case_dir/repository/ports PORTS_WORK_DIR=$case_dir/work
     export HOME=$case_dir/home GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
     export GIT_AUTHOR_NAME="A Developer" GIT_AUTHOR_EMAIL=developer@example.org
     export GIT_COMMITTER_NAME="A Developer" GIT_COMMITTER_EMAIL=developer@example.org

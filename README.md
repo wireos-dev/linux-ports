@@ -13,22 +13,26 @@ app: one that sends a scene graph to the display, not pixels.
 
 | Port | Upstream | State |
 |---|---|---|
-| [st](st/README.md) | [st](https://st.suckless.org), a terminal emulator that uses no toolkit | A ViewWire app: a front end of layers in place of the X11 one, and a shell in the app's sandbox. No selection, clipboard, or pointer yet. WireOS does not start it yet |
+| [st](ports/st/README.md) | [st](https://st.suckless.org), a terminal emulator that uses no toolkit | A ViewWire app: a front end of layers in place of the X11 one, and a shell in the app's sandbox. No selection, clipboard, or pointer yet. WireOS does not start it yet |
 
 GTK 4 and then [Ghostty](https://ghostty.org) are to follow.
 
 ## Layout
 
-Each port is a directory named for the software:
+Each port is a directory of `ports/`, named for the software. The
+ports have that directory to themselves, apart from what they share, so
+that a hundred of them do not fill the top of the repository; it also
+leaves room for categories, as FreeBSD's ports have them (`x11/st`),
+which are not used yet.
 
 | Path | Contents |
 |---|---|
-| `NAME/port.toml` | The upstream repository, the commit, the SHA-256 of its source, the license, and a summary |
-| `NAME/patches/` | The changes to the files upstream has, as a patch series made by `git format-patch` |
-| `NAME/files/` | The files upstream does not have, added to the source as a whole |
-| `NAME/Containerfile` | The container images the port is built in and runs in, optional: the stages `build` and `runtime`, each on the base image |
-| `NAME/scripts/build.sh` | The build recipe of the port, optional |
-| `NAME/README.md` | What the port changes, and why |
+| `ports/NAME/port.toml` | The upstream repository, the commit, the SHA-256 of its source, the license, and a summary |
+| `ports/NAME/patches/` | The changes to the files upstream has, as a patch series made by `git format-patch` |
+| `ports/NAME/files/` | The files upstream does not have, added to the source as a whole |
+| `ports/NAME/Containerfile` | The container images the port is built in and runs in, optional: the stages `build` and `runtime`, each on the base image |
+| `ports/NAME/scripts/build.sh` | The build recipe of the port, optional |
+| `ports/NAME/README.md` | What the port changes, and why |
 
 The rest is the mechanism:
 
@@ -206,13 +210,13 @@ to finish; or `git rebase --abort`, and nothing has changed.
 scripts/port.sh new NAME UPSTREAM COMMIT
 ```
 
-It fetches the commit and writes `NAME/port.toml`, with the SHA-256,
-and a `NAME/README.md`. Set `license` and `summary`, then `patch`, and
+It fetches the commit and writes `ports/NAME/port.toml`, with the SHA-256,
+and a `ports/NAME/README.md`. Set `license` and `summary`, then `patch`, and
 work as above.
 
 ### The build recipe
 
-`scripts/port.sh build NAME DIR` runs `NAME/scripts/build.sh SOURCE OUT`
+`scripts/port.sh build NAME DIR` runs `ports/NAME/scripts/build.sh SOURCE OUT`
 in the port's `build/` directory. `SOURCE` is the patched source and
 `OUT` is where to install, both absolute. `PORT_BUILD_DIR` is the build
 directory, `PORT_DIR` the port's directory, and `PORT_NAME` its name. A

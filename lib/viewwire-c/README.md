@@ -33,7 +33,7 @@ ViewWire's `proto/` as `$VIEWWIRE_PROTO_DIR`
 into its build directory, since the source is read-only, and runs
 `make` there. The port then compiles with `-I` of that directory and of
 `/usr/include/nanopb`, and links `libviewwire.a` and
-`-lprotobuf-nanopb`. [st](../../st/scripts/build.sh) does it so.
+`-lprotobuf-nanopb`. [st](../../ports/st/scripts/build.sh) does it so.
 
 ## Using it
 

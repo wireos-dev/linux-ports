@@ -21,8 +21,8 @@ the app with bubblewrap, as it starts every app, with that directory as
 | Image | Recipe | Contents |
 |---|---|---|
 | base | `base/Containerfile`, `base/base.toml` | `debian:trixie-slim` at a digest; apt reading `snapshot.debian.org` at one time; the user `app` |
-| build | stage `build` of `NAME/Containerfile` | The base, and what the port is compiled with: compilers and `-dev` packages |
-| runtime | stage `runtime` of `NAME/Containerfile` | The base, and what the port runs with: shared libraries |
+| build | stage `build` of `ports/NAME/Containerfile` | The base, and what the port is compiled with: compilers and `-dev` packages |
+| runtime | stage `runtime` of `ports/NAME/Containerfile` | The base, and what the port runs with: shared libraries |
 
 Both stages of a port are `FROM ${BASE}`. podman stores a layer once,
 so every image of every port shares the layers of the base, and a port
@@ -283,7 +283,7 @@ environment;
 to the launcher service, and no descriptor above 2 is passed. Standard
 output and standard error are the launcher service's own, as today:
 what that lets a shell do is in
-[st's README](../st/README.md#what-a-user-of-the-terminal-can-and-cannot-reach).
+[st's README](../ports/st/README.md#what-a-user-of-the-terminal-can-and-cannot-reach).
 
 **What changes:**
 
@@ -362,7 +362,7 @@ exist in the image as empty directories to mount on.
 - The limits that the sandbox does not set: processes, memory, and
   CPU time. What a shell can do with that, and what it can read of the
   machine, is listed in
-  [st's README](../st/README.md#what-a-user-of-the-terminal-can-and-cannot-reach).
+  [st's README](../ports/st/README.md#what-a-user-of-the-terminal-can-and-cannot-reach).
 - Any architecture but amd64, any kernel but 6.12, a machine with
   SELinux, and podman with a systemd user session: here it has none,
   and `scripts/port.sh` passes `--cgroup-manager=cgroupfs` in that case.

@@ -130,7 +130,7 @@ test_upstream_must_run_nothing() {
 test_names_cannot_leave_the_directory() {
     make_upstream
     write_port
-    for name in ../demo demo/../demo /demo .demo Demo "de mo" -demo "" scripts; do
+    for name in ../demo demo/../demo /demo .demo Demo "de mo" -demo "" base; do
         for subcommand in fetch patch save status distclean clean; do
             must_fail port "$subcommand" "$name" > /dev/null
         done

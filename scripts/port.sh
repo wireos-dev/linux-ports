@@ -8,7 +8,8 @@
 # lines there that start with "#:"; run this script with no argument to
 # see them all.
 #
-# A port is the directory NAME of this repository, or of PORTS_DIR. Its
+# A port is the directory ports/NAME of this repository, or NAME of
+# PORTS_DIR, another directory of ports. Its
 # upstream source is never there: it is in the work directory, under
 # the port's name. The work directory is PORTS_WORK_DIR; or else, when
 # this repository is checked out in a WireOS tree, out/linux-ports of
@@ -30,7 +31,10 @@ unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY \
     GIT_COMMON_DIR GIT_NAMESPACE GIT_ALTERNATE_OBJECT_DIRECTORIES
 
 scripts=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-ports_dir=$(cd "${PORTS_DIR:-$scripts/..}" && pwd)
+ports_dir=$(cd "${PORTS_DIR:-$scripts/../ports}" && pwd)
+# What is beside the directory of ports: base/, the base image, and
+# lib/, what ports share.
+top_dir=$(dirname "$ports_dir")
 
 # What this repository is known by from outside: WireOS names a port
 # here as linux-ports/NAME, and that is where a port is under a
@@ -46,14 +50,14 @@ repository_name=linux-ports
 # directory is its out/linux-ports, which is what WireOS itself sets, so
 # a port that is worked on by hand and one that WireOS builds are the
 # same files. Anywhere else, and for another directory of ports, it is
-# work/ beside the ports.
+# work/ beside the directory of ports.
 default_work_dir() {
     local tree
     if [ -z "${PORTS_DIR:-}" ] && tree=$(cd "$scripts/../../.." 2> /dev/null && pwd) &&
         [ -f "$tree/world.lock" ] && [ -f "$tree/scripts/make-world.sh" ]; then
         echo "$tree/out/$repository_name"
     else
-        echo "$ports_dir/work"
+        echo "$top_dir/work"
     fi
 }
 
@@ -123,8 +127,10 @@ check_name() {
     if ! [[ $1 =~ $pattern ]]; then
         die "invalid port name '$1': a name is lower-case letters, digits, and + . _ -, and starts with a letter or a digit"
     fi
+    # The ports have a directory to themselves, so only one name is
+    # taken: the base image is exported beside the images of the ports.
     case "$1" in
-        scripts | docs | tests | work | base) die "'$1' cannot name a port: this repository has a directory of that name" ;;
+        base) die "'$1' cannot name a port: it is the name of the base image, which is exported beside the ports' images" ;;
     esac
 }
 

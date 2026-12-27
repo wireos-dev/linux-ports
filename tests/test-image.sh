@@ -78,7 +78,7 @@ END
 # Gives the port images: the base of this repository, a Containerfile,
 # and a recipe that installs lines.txt as the program.
 write_image_port() {
-    cp -R "$repository/base" "$PORTS_DIR/base"
+    cp -R "$repository/base" "$PORTS_DIR/../base"
     mkdir -p "$PORTS_DIR/demo/scripts"
     # shellcheck disable=SC2016 # podman expands it.
     printf 'ARG BASE\nFROM ${BASE} AS build\nFROM ${BASE} AS runtime\n' > "$PORTS_DIR/demo/Containerfile"
@@ -115,6 +115,10 @@ test_program_is_validated() {
 test_base_cannot_name_a_port() {
     must_fail port new base /nowhere 0123456789012345678901234567890123456789
     must_contain "cannot name a port"
+    # No other name is taken: the ports have a directory to themselves.
+    make_upstream
+    port new scripts "$upstream" "$second_commit"
+    [ -f "$PORTS_DIR/scripts/port.toml" ] || fail "no port was written"
 }
 
 test_base_is_validated() {
@@ -125,12 +129,12 @@ test_base_is_validated() {
     echo 'program = "/usr/bin/demo"' >> "$PORTS_DIR/demo/port.toml"
     must_fail port image demo
     must_contain "there is no base image"
-    cp -R "$repository/base" "$PORTS_DIR/base"
+    cp -R "$repository/base" "$PORTS_DIR/../base"
     local pinned
-    pinned=$(sed -n 's/^debian = "\(.*\)"$/\1/p' "$PORTS_DIR/base/base.toml")
+    pinned=$(sed -n 's/^debian = "\(.*\)"$/\1/p' "$PORTS_DIR/../base/base.toml")
 
     set_base() {
-        sed -i "s|^$1 = .*|$1 = \"$2\"|" "$PORTS_DIR/base/base.toml"
+        sed -i "s|^$1 = .*|$1 = \"$2\"|" "$PORTS_DIR/../base/base.toml"
     }
     set_base debian "${pinned%@*}"
     must_fail port image demo
@@ -142,7 +146,7 @@ test_base_is_validated() {
     set_base snapshot 20261340T000000Z
     must_fail port image demo
     must_contain "not a time that exists"
-    echo 'mirror = "http://example.org"' >> "$PORTS_DIR/base/base.toml"
+    echo 'mirror = "http://example.org"' >> "$PORTS_DIR/../base/base.toml"
     must_fail port image demo
     must_contain "unknown key 'mirror'"
     [ ! -e "$case_dir/podman.log" ] || fail "podman was run"
@@ -197,10 +201,10 @@ test_build_compiles_without_network_and_exports() {
     must_contain "$PORTS_DIR/demo:/port:ro" "$run"
     # No shared library and no ViewWire are there, and none is mounted.
     ! grep -q -e ports-lib -e viewwire-proto <<< "$run" || fail "a directory that is not there was mounted"
-    mkdir -p "$PORTS_DIR/lib" "$case_dir/viewwire/proto"
+    mkdir -p "$PORTS_DIR/../lib" "$case_dir/viewwire/proto"
     port build demo "$case_dir/out"
     run=$(grep '^run' "$case_dir/podman.log" | grep -v dpkg-query | tail -n 1)
-    must_contain "$PORTS_DIR/lib:/ports-lib:ro --env PORTS_LIB_DIR=/ports-lib" "$run"
+    must_contain "$case_dir/repository/lib:/ports-lib:ro --env PORTS_LIB_DIR=/ports-lib" "$run"
     must_contain "$case_dir/viewwire/proto:/viewwire-proto:ro --env VIEWWIRE_PROTO_DIR=/viewwire-proto" "$run"
     must_equal "$(grep -c -v -- --network=none <<< "$(grep -E '^(run|create)' "$case_dir/podman.log")")" 0
 
@@ -228,7 +232,7 @@ setuid"
     must_contain 'home = "/home/app"' "$manifest"
     must_contain "image = \"id-of-localhost/linux-ports/demo:runtime-" "$manifest"
     must_contain "base = \"id-of-localhost/linux-ports/base:" "$manifest"
-    must_contain "snapshot = \"$(sed -n 's/^snapshot = "\(.*\)"$/\1/p' "$PORTS_DIR/base/base.toml")\"" "$manifest"
+    must_contain "snapshot = \"$(sed -n 's/^snapshot = "\(.*\)"$/\1/p' "$PORTS_DIR/../base/base.toml")\"" "$manifest"
     must_contain "files_sha256 = \"$(sha256sum < "$image/files" | cut -d' ' -f1)\"" "$manifest"
     must_equal "$(grep -c -v '^[a-z0-9_]* = "[^"\\]*"$' "$image/manifest.toml")" 0
 
@@ -311,8 +315,8 @@ test_an_image_is_out_of_date_when_one_of_its_inputs_changes() {
     write_port
     fake_podman
     write_image_port
-    mkdir -p "$PORTS_DIR/lib/shared" "$case_dir/viewwire/proto"
-    echo one > "$PORTS_DIR/lib/shared/code.c"
+    mkdir -p "$PORTS_DIR/../lib/shared" "$case_dir/viewwire/proto"
+    echo one > "$PORTS_DIR/../lib/shared/code.c"
     echo one > "$case_dir/viewwire/proto/viewwire.proto"
     export VIEWWIRE_DIR=$case_dir/viewwire
     local out=$case_dir/out count
@@ -333,12 +337,12 @@ test_an_image_is_out_of_date_when_one_of_its_inputs_changes() {
     changed
     chmod 700 "$PORTS_DIR/demo/scripts/build.sh"
     changed
-    echo two > "$PORTS_DIR/lib/shared/code.c"
+    echo two > "$PORTS_DIR/../lib/shared/code.c"
     changed
     echo two > "$case_dir/viewwire/proto/viewwire.proto"
     changed
     # A new base is exported too.
-    echo "# changed" >> "$PORTS_DIR/base/Containerfile"
+    echo "# changed" >> "$PORTS_DIR/../base/Containerfile"
     count=$((count + 1))
     changed
     # Work in source/ that is not saved is built, and is an input.

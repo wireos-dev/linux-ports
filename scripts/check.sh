@@ -24,7 +24,7 @@ cd "$(dirname "$0")/.."
 
 # The scripts of the repository, and the recipe of each port.
 scripts=""
-for script in scripts/*.sh scripts/lib/*.sh tests/*.sh ./*/scripts/build.sh; do
+for script in scripts/*.sh scripts/lib/*.sh tests/*.sh ports/*/scripts/build.sh; do
     if [ -f "$script" ]; then
         scripts="$scripts $script"
     fi

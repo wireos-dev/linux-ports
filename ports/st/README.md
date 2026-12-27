@@ -15,7 +15,7 @@ nothing else. It has no X11, no font, and no pixel.
 | Part | What it does |
 |---|---|
 | `patches/0001-Mark-the-version-as-that-of-the-WireOS-port.patch` | Appends `-wireos` to the version in `config.mk`, which `st -v` prints |
-| `patches/0002-Build-the-ViewWire-front-end-in-place-of-the-X11-one.patch` | `Makefile` compiles `vw.c` and not `x.c`, with every warning as an error for `vw.c`; `config.mk` links [the ViewWire protocol in C](../lib/viewwire-c/README.md) and nanopb in place of X11, Xft, fontconfig, and FreeType |
+| `patches/0002-Build-the-ViewWire-front-end-in-place-of-the-X11-one.patch` | `Makefile` compiles `vw.c` and not `x.c`, with every warning as an error for `vw.c`; `config.mk` links [the ViewWire protocol in C](../../lib/viewwire-c/README.md) and nanopb in place of X11, Xft, fontconfig, and FreeType |
 | `files/vw.c` | The front end, 1,800 lines |
 | `Containerfile` | The build image: the base, a C compiler, make, and nanopb with `protoc`. The runtime image: the base, `less`, `vim-tiny`, `procps`, and `htop`; bash as the shell of the user `app`; and an `/etc/inputrc` |
 | `scripts/build.sh` | Verifies that the source is the patched one; generates and builds the protocol library and runs its tests; compiles st, hardened as Debian compiles; compiles both again with AddressSanitizer and UBSan for the tests; installs `/usr/bin/st` and the terminfo entries of `st.info`, `st-256color` among them |
@@ -152,7 +152,7 @@ compared.
 ## What a user of the terminal can and cannot reach
 
 The shell and everything it starts run inside the sandbox of the app
-([the contract](../docs/images.md#the-contract-with-the-launcher-service)):
+([the contract](../../docs/images.md#the-contract-with-the-launcher-service)):
 they are the same user in the same namespaces as st, so the terminal
 gives its user exactly what the app st itself has, and no more.
 

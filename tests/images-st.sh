@@ -13,7 +13,7 @@ use_podman() {
 # Uses the ports of this repository, with a work directory of the test.
 use_repository() {
     use_podman
-    export PORTS_DIR=$repository
+    export PORTS_DIR=$repository/ports
 }
 
 # Runs program $2 of the exported image $1 in the sandbox.

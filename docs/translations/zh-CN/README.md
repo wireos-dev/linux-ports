@@ -14,22 +14,24 @@ upstream 仓库和 commit，并存放 patch 以及新增的文件，让该软件
 
 | Port | Upstream | 状态 |
 |---|---|---|
-| [st](../../../st/README.md) | [st](https://st.suckless.org)，一个不使用 toolkit 的终端模拟器 | 已是 ViewWire app：用 layer 组成的 front end 取代 X11 的 front end，并在 app 的 sandbox 中运行 shell。尚无选择、剪贴板和指针。WireOS 还不会启动它 |
+| [st](../../../ports/st/README.md) | [st](https://st.suckless.org)，一个不使用 toolkit 的终端模拟器 | 已是 ViewWire app：用 layer 组成的 front end 取代 X11 的 front end，并在 app 的 sandbox 中运行 shell。尚无选择、剪贴板和指针。WireOS 还不会启动它 |
 
 之后是 GTK 4，然后是 [Ghostty](https://ghostty.org)。
 
 ## 目录结构
 
-每个 port 是一个以软件命名的目录：
+每个 port 是 `ports/` 下一个以软件命名的目录。port 独占这个目录，与共用的
+部分分开，即使有上百个 port 也不会塞满仓库的最上层；这也为日后像 FreeBSD
+ports 那样的分类（`x11/st`）留出空间，目前还没有使用分类。
 
 | 路径 | 内容 |
 |---|---|
-| `NAME/port.toml` | upstream 仓库、commit、源代码的 SHA-256、许可证，以及摘要 |
-| `NAME/patches/` | 对 upstream 已有文件的修改，是 `git format-patch` 生成的 patch series |
-| `NAME/files/` | upstream 没有的文件，整个新增到源代码中 |
-| `NAME/Containerfile` | 这个 port 用来构建和运行的 container image，可省略：`build` 和 `runtime` 两个 stage，都以 base image 为基础 |
-| `NAME/scripts/build.sh` | 这个 port 的 build recipe，可省略 |
-| `NAME/README.md` | 这个 port 改了什么，以及原因 |
+| `ports/NAME/port.toml` | upstream 仓库、commit、源代码的 SHA-256、许可证，以及摘要 |
+| `ports/NAME/patches/` | 对 upstream 已有文件的修改，是 `git format-patch` 生成的 patch series |
+| `ports/NAME/files/` | upstream 没有的文件，整个新增到源代码中 |
+| `ports/NAME/Containerfile` | 这个 port 用来构建和运行的 container image，可省略：`build` 和 `runtime` 两个 stage，都以 base image 为基础 |
+| `ports/NAME/scripts/build.sh` | 这个 port 的 build recipe，可省略 |
+| `ports/NAME/README.md` | 这个 port 改了什么，以及原因 |
 
 其余是机制本身：
 
@@ -192,14 +194,14 @@ patch 发生冲突，rebase 会停在 `source/` 中：在那里用 git 解决冲
 scripts/port.sh new NAME UPSTREAM COMMIT
 ```
 
-它会获取该 commit，并写出含 SHA-256 的 `NAME/port.toml` 和
-`NAME/README.md`。设置 `license` 和 `summary`，然后 `patch`，再按上面的
+它会获取该 commit，并写出含 SHA-256 的 `ports/NAME/port.toml` 和
+`ports/NAME/README.md`。设置 `license` 和 `summary`，然后 `patch`，再按上面的
 方式工作。
 
 ### Build recipe
 
 `scripts/port.sh build NAME DIR` 会在 port 的 `build/` 目录中运行
-`NAME/scripts/build.sh SOURCE OUT`。`SOURCE` 是应用 patch 后的源代码，
+`ports/NAME/scripts/build.sh SOURCE OUT`。`SOURCE` 是应用 patch 后的源代码，
 `OUT` 是安装的位置，两者都是绝对路径。`PORT_BUILD_DIR` 是 build 目录，
 `PORT_DIR` 是 port 的目录，`PORT_NAME` 是它的名称。recipe 不使用网络，而且
 只写入 build 目录和 `OUT`：构建之后如果 git 发现源代码有变动，构建就算
