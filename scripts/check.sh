@@ -33,5 +33,6 @@ else
     echo "shellcheck is not installed: the scripts were parsed, not linted" >&2
 fi
 
+scripts/port.sh check
 tests/run.sh
 echo "All checks passed."
