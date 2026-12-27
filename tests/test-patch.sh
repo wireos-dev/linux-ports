@@ -285,3 +285,19 @@ test_distclean_removes_what_is_saved() {
     [ ! -e "$PORTS_WORK_DIR/demo" ] || fail "the work directory is still there"
     port distclean demo
 }
+
+test_a_renamed_file_is_a_deletion_and_a_file() {
+    start_port
+    git -C "$source" mv more.txt renamed.txt
+    commit_all "$source" "Rename more.txt" > /dev/null
+    port save demo
+    must_equal "$(cat "$PORTS_DIR/demo/files/renamed.txt")" more
+    patch=$(cat "$PORTS_DIR/demo/patches/0001-Rename-more.txt.patch")
+    must_contain "deleted file mode 100644" "$patch"
+    case "$patch" in
+        *renamed.txt*) fail "the patch names the new file" ;;
+    esac
+    port patch demo
+    [ ! -e "$source/more.txt" ] || fail "more.txt is still there"
+    must_equal "$(cat "$source/renamed.txt")" more
+}
