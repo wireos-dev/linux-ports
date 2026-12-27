@@ -1,0 +1,7 @@
+name = "ghostty"
+upstream = "https://github.com/ghostty-org/ghostty.git"
+commit = "58deb5fb92503433c9da25047f9e7932b0ef1a2c"
+sha256 = "206d6cddbd3b4243a8f675f3caffb692193195da54fef762a54d4267c5f7e33e"
+license = "MIT"
+summary = "The terminal core of Ghostty, libghostty-vt 1.1.0, under a ViewWire front end of its own in place of Ghostty's GTK app and OpenGL renderer"
+program = "/usr/bin/ghostty-vw"

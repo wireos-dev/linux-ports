@@ -1,0 +1,71 @@
+# The images of the port ghostty. BASE is the base image,
+# base/Containerfile, which scripts/port.sh image builds first and
+# passes.
+ARG BASE
+
+# What the terminal is compiled in: the C compiler and nanopb, as for
+# st, and the two things Debian does not have at the versions
+# libghostty-vt needs, each downloaded here, while the image is built
+# with the network, and verified by its SHA-256 before it is unpacked:
+#
+#   Zig 0.17.1, the official build from ziglang.org. libghostty-vt
+#   1.1.0 needs Zig 0.17.x exactly (minimum_zig_version in its
+#   build.zig.zon). The hashes are those of ziglang.org/download/
+#   index.json, which match Ghostty's flatpak/dependencies.yml, and the
+#   archive's minisign signature was checked against Zig's key when
+#   they were written here.
+#
+#   The Zig packages libghostty-vt 1.1.0 builds with (aro, translate_c,
+#   uucode, Highway, wuffs), as Ghostty publishes them in one archive
+#   beside each release, unpacked in the layout of Zig's package cache
+#   so that the build reads them with --system and fetches nothing.
+#   The hash is the one of the release's SHA256SUMS, whose minisign
+#   signature, and the archive's, were checked against Ghostty's key.
+#
+# The source itself is fetched by scripts/port.sh, at the commit of
+# port.toml, and compiled by the recipe with no network. Nothing of
+# this image is in the one the terminal runs in.
+FROM ${BASE} AS build
+ARG ZIG_VERSION=0.17.1
+ARG ZIG_SHA256_AMD64=3581863e3cbcfd0fce0efc682ce7e9e93da96668a977791d356a26d2a7e9b17a
+ARG ZIG_SHA256_ARM64=a1546d5646eb184437918d6635ca6b762a0e889eac09cef720ee7a1ed3fe7795
+ARG VT_VERSION=1.1.0
+ARG VT_DEPS_SHA256=a4165a3ad16193a0740eb77d1b1379d43cfd90f42d42a89bf74ce21794eb5ac8
+RUN DEBIAN_FRONTEND=noninteractive apt-get --yes install \
+        gcc libc6-dev make nanopb libnanopb-dev protobuf-compiler \
+        ca-certificates curl xz-utils
+RUN set -eu; \
+    case "$(dpkg --print-architecture)" in \
+        amd64) arch=x86_64 sum=$ZIG_SHA256_AMD64 ;; \
+        arm64) arch=aarch64 sum=$ZIG_SHA256_ARM64 ;; \
+        *) echo "no Zig for this architecture" >&2; exit 1 ;; \
+    esac; \
+    cd /tmp; \
+    curl --fail --silent --show-error --location --retry 5 --proto '=https' \
+        --output zig.tar.xz \
+        "https://ziglang.org/download/$ZIG_VERSION/zig-$arch-linux-$ZIG_VERSION.tar.xz"; \
+    echo "$sum  zig.tar.xz" | sha256sum --check --quiet; \
+    mkdir /opt/zig; \
+    tar --extract --file zig.tar.xz --directory /opt/zig --strip-components=1 --no-same-owner; \
+    rm zig.tar.xz; \
+    curl --fail --silent --show-error --location --retry 5 --proto '=https' \
+        --output deps.tar.gz \
+        "https://release.files.ghostty.org/libghostty-vt/$VT_VERSION/libghostty-vt-$VT_VERSION-deps.tar.gz"; \
+    echo "$VT_DEPS_SHA256  deps.tar.gz" | sha256sum --check --quiet; \
+    mkdir /opt/libghostty-vt-deps; \
+    tar --extract --file deps.tar.gz --directory /opt/libghostty-vt-deps --strip-components=1 --no-same-owner; \
+    rm deps.tar.gz; \
+    /opt/zig/zig version
+ENV PATH=/opt/zig:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+# What the terminal runs in: the same as st's, a pager, an editor, ps
+# and top, and htop, with bash as the shell of the user. The terminal
+# links libghostty-vt statically and nothing but the C library besides.
+# It names itself xterm-256color, whose terminfo entry ncurses-base,
+# which the base has, provides.
+FROM ${BASE} AS runtime
+RUN DEBIAN_FRONTEND=noninteractive apt-get --yes install \
+        less vim-tiny procps htop \
+    && sed -i 's|^\(app:.*\):/bin/sh$|\1:/bin/bash|' /etc/passwd \
+    && grep -q '^app:.*:/bin/bash$' /etc/passwd \
+    && test -e /usr/share/terminfo/x/xterm-256color
