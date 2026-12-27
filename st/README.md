@@ -128,12 +128,12 @@ Seen in headless Chromium with ViewWire's web display, with WebGPU and
 with WebGL 2, which draw the same to within 1 of 255 in every pixel
 compared.
 
-- **Box-drawing characters do not join.** Each is drawn from the
-  display's font in a cell of 18 pixels, and the font's glyph is not
-  that high: vertical lines have a gap between rows, and horizontal
-  lines meet only where the font's advance is exactly the cell. `x.c`
-  has the same defect without a patch; terminals that join them draw
-  these characters themselves, which layers of text cannot.
+- **Box-drawing characters join only if the display's font lets
+  them.** Each is a glyph of the font in a cell of 0.6 by 1.2 em, not
+  a shape st draws to the cell's edges. With Noto Mono, the font of
+  the screenshots, the lines of a small box met; a font with a
+  shorter glyph or another advance leaves gaps between rows or
+  cells. `x.c` depends on the font in the same way.
 - **A character the font lacks is a fallback glyph** of the display's,
   centered in nothing: it starts at the left of its cell and may be
   wider or narrower than it. With no CJK font installed, a wide
