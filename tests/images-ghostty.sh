@@ -28,6 +28,10 @@ images_ghostty_is_compiled_exported_and_run_as_a_terminal() {
     must_contain "xterm-256color" "$(run_in "$image" /usr/bin/infocmp xterm-256color)"
     must_contain 'program = "/usr/bin/ghostty-vw"' "$(cat "$image/manifest.toml")"
     must_contain "htop" "$(cat "$image/packages")"
+    must_contain "fastfetch" "$(cat "$image/packages")"
+    must_contain "btop" "$(cat "$image/packages")"
+    must_contain "fastfetch" "$(run_in "$image" /usr/bin/fastfetch --version)"
+    must_contain "btop" "$(run_in "$image" /usr/bin/btop --version)"
     # Ghostty's themes, as regular files that the user can read, with
     # the license of their collection.
     local themes=$image/rootfs/usr/share/ghostty/themes

@@ -92,13 +92,14 @@ RUN set -eu; \
 ENV PATH=/opt/zig:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
 # What the terminal runs in: the same as st's, a pager, an editor, ps
-# and top, and htop, with bash as the shell of the user. The terminal
+# and top, and htop, with bash as the shell of the user; and fastfetch
+# and btop, which show what a terminal draws, for a demo. The terminal
 # links libghostty-vt statically and nothing but the C library besides.
 # It names itself xterm-256color, whose terminfo entry ncurses-base,
 # which the base has, provides.
 FROM ${BASE} AS runtime
 RUN DEBIAN_FRONTEND=noninteractive apt-get --yes install \
-        less vim-tiny procps htop \
+        less vim-tiny procps htop fastfetch btop \
     && sed -i 's|^\(app:.*\):/bin/sh$|\1:/bin/bash|' /etc/passwd \
     && grep -q '^app:.*:/bin/bash$' /etc/passwd \
     && test -e /usr/share/terminfo/x/xterm-256color

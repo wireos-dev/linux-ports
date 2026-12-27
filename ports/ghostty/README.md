@@ -27,7 +27,7 @@ The port has no patch: Ghostty's source is built as it is, at the tag
 | `files/wireos/theme.c` | Ghostty's theme files: listed, read, and parsed, all bounded |
 | `files/wireos/test.c` | The tests of the keys, the grid, the settings, and the parser of theme files, run by `make check` in the recipe, under AddressSanitizer and UBSan too |
 | `files/wireos/Makefile` | Compiles the front end against libghostty-vt and [the ViewWire protocol in C](../../lib/viewwire-c/README.md), C99 with every warning an error |
-| `Containerfile` | The build image: the base, a C compiler, make, nanopb, Zig 0.17.1 and the Zig packages libghostty-vt needs, and Ghostty's themes, downloaded and verified by SHA-256. The runtime image: the base, `less`, `vim-tiny`, `procps`, and `htop`, and bash as the shell of the user `app` |
+| `Containerfile` | The build image: the base, a C compiler, make, nanopb, Zig 0.17.1 and the Zig packages libghostty-vt needs, and Ghostty's themes, downloaded and verified by SHA-256. The runtime image: the base, `less`, `vim-tiny`, `procps`, `htop`, `fastfetch`, and `btop`, and bash as the shell of the user `app` |
 | `scripts/build.sh` | Compiles libghostty-vt with Zig, offline; builds the protocol library and runs its tests; compiles the front end, hardened as Debian compiles, and runs its tests; compiles both again with AddressSanitizer and UBSan for the image tests; installs `/usr/bin/ghostty-vw` and the themes |
 
 The upstream is `https://github.com/ghostty-org/ghostty.git`, under the
@@ -60,9 +60,10 @@ asks.
 A build from nothing takes about six minutes on a machine of 4 cores:
 a minute for the build image, five for libghostty-vt, and seconds for
 the front end. Building again after a change to `files/` takes seconds,
-since Zig's cache is in the build directory. The runtime image is 96 MB
+since Zig's cache is in the build directory. The runtime image is 100 MB
 on disk, 83 MB of it the base; `ghostty-vw` is 2.8 MB stripped. The
-themes are 5 MB of it: 577 KB of text, in 1,243 files of a block each.
+themes are 5 MB of it, 577 KB of text in 1,243 files of a block each,
+and `fastfetch` and `btop`, which show what the terminal draws, 4 MB.
 
 ## The screen as layers
 
@@ -245,6 +246,11 @@ backgrounds of adjacent rows meet without a seam.
   two cells, and the cells after it stay in place.
 - **A hollow block cursor is a block**, and every underline style is a
   single line.
+- **Braille, which `btop` draws its graphs with**, U+2800 to U+28FF, is
+  drawn from the font the machine has for it, Noto Sans Symbols2, since
+  Noto Mono has none: each dot is in its place in the cell and the
+  characters join a run, but a graph several rows high shows a gap
+  between rows, as the lines of a box do.
 
 ## Not verified
 
