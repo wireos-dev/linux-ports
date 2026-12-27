@@ -14,7 +14,7 @@ upstream 仓库和 commit，并存放 patch 以及新增的文件，让该软件
 
 | Port | Upstream | 状态 |
 |---|---|---|
-| [st](../../../st/README.md) | [st](https://st.suckless.org)，一个不使用 toolkit 的终端模拟器 | 占位用的 port，用来验证 fetch、patch、save、build 的整个流程。它还不是 ViewWire app |
+| [st](../../../st/README.md) | [st](https://st.suckless.org)，一个不使用 toolkit 的终端模拟器 | 占位用的 port，用来验证 fetch、patch、save、在 container image 中 build、导出的整个流程。它还不是 ViewWire app |
 
 之后是 GTK 4，然后是 [Ghostty](https://ghostty.org)。
 
@@ -27,6 +27,7 @@ upstream 仓库和 commit，并存放 patch 以及新增的文件，让该软件
 | `NAME/port.toml` | upstream 仓库、commit、源代码的 SHA-256、许可证，以及摘要 |
 | `NAME/patches/` | 对 upstream 已有文件的修改，是 `git format-patch` 生成的 patch series |
 | `NAME/files/` | upstream 没有的文件，整个新增到源代码中 |
+| `NAME/Containerfile` | 这个 port 用来构建和运行的 container image，可省略：`build` 和 `runtime` 两个 stage，都以 base image 为基础 |
 | `NAME/scripts/build.sh` | 这个 port 的 build recipe，可省略 |
 | `NAME/README.md` | 这个 port 改了什么，以及原因 |
 
@@ -34,9 +35,12 @@ upstream 仓库和 commit，并存放 patch 以及新增的文件，让该软件
 
 | 路径 | 内容 |
 |---|---|
-| `scripts/port.sh` | 处理单个 port：`fetch`、`patch`、`save`、`status`、`build`、`rebase`、`new`，以及下文提到的其他子命令。每个子命令是 `scripts/lib/` 中的一个文件 |
+| `scripts/port.sh` | 处理单个 port：`fetch`、`patch`、`save`、`status`、`image`、`build`、`rebase`、`new`，以及下文提到的其他子命令。每个子命令是 `scripts/lib/` 中的一个文件 |
+| `base/` | 每个 port 的 image 共用的 base image：`base.toml` 用 image 的 digest 和 snapshot 的时间固定 Debian 的版本，`Containerfile` 用来构建它 |
+| `scripts/rootfs.sh` | 把 image 的归档文件做成目录中的 root file system；由 `scripts/port.sh build` 调用 |
 | `scripts/build.sh DIR`、`scripts/check.sh`、`scripts/clean.sh`、`scripts/set-version.sh VERSION` | WireOS 用来构建、检查、清理每个仓库，并赋予它系统版本的四个脚本。WireOS 不会调用这里的其他东西 |
-| `tests/` | `scripts/port.sh` 的测试，由 `scripts/check.sh` 运行。测试以当场创建的 git 仓库作为 upstream，不使用网络 |
+| `tests/` | `scripts/port.sh` 的测试，由 `scripts/check.sh` 运行。测试以当场创建的 git 仓库作为 upstream，不使用网络。image 测试会用 podman 构建 image 并使用网络，只有 `scripts/check.sh --images` 才会运行 |
+| `docs/images.md` | container image：目录结构、共享的部分，以及 WireOS 的 launcher service 如何使用 image |
 | `VERSION` | 系统的版本，WireOS 的每个仓库都带有。它不是任何 port 的版本 |
 
 upstream 的源代码不会 commit 到这里。它会被获取到**工作目录**，在那里应用
@@ -46,13 +50,16 @@ patch 并构建：
 |---|---|
 | `$PORTS_WORK_DIR/NAME/source/` | upstream 的源代码，是一个 git 仓库，port 的 patch 和文件是 branch `port` 上的 commit |
 | `$PORTS_WORK_DIR/NAME/build/` | port 的 recipe 在两次构建之间保留的东西 |
+| `$PORTS_WORK_DIR/NAME/install/` | 有 image 的 port，其 recipe 安装的东西，之后会加入 runtime image |
 
 没有设置 `PORTS_WORK_DIR` 时，它是这个仓库中的 `work/`，git 会忽略该目录。
 WireOS 把它设为自己的 `out/ports/linux`。`PORTS_DIR` 可以指定这个仓库以外
 的 ports 目录，测试就是这样用的。
 
 这些脚本需要 bash、git，以及 GNU coreutils、findutils、sed 和 tar，
-Debian 系统都有。
+Debian 系统都有。有 `Containerfile` 的 port 还需要
+[podman](https://podman.io)，用来构建它的 image 并在 image 中编译；主机上
+不需要编译器，也不需要头文件。
 
 ### port.toml
 
@@ -63,12 +70,13 @@ commit = "fdaadd5b1e1bc900769b3c38031c0a658e5cd4da"
 sha256 = "9cf218deffe0e8ee9027c7b1a9a6d91f6d8ee6fe24171733590e98909dcf007f"
 license = "MIT"
 summary = "A terminal emulator that uses no toolkit; a placeholder port that proves the cycle"
+program = "/usr/bin/st"
 ```
 
 这个文件由 shell 脚本读取，而不是 TOML parser，所以只使用两者读法相同的
 TOML 子集：注释、空行，以及 `key = "value"` 形式的行，空格必须完全如此，
-value 中不能有转义字符。六个 key 都必须出现，且各只出现一次，其他 key
-一律视为错误；以后新增的字段（例如依赖或 container image）会连同脚本一起
+value 中不能有转义字符。前六个 key 都必须出现，且各只出现一次，除了
+`program` 以外的其他 key 一律视为错误；以后新增的字段会连同脚本一起
 加入。
 
 - `name` 是目录的名称：小写字母、数字，以及 `+`、`.`、`_`、`-`，以字母或
@@ -79,6 +87,9 @@ value 中不能有转义字符。六个 key 都必须出现，且各只出现一
   移动。
 - `sha256` 是该 commit 的源代码的 SHA-256，定义见下文。
 - `license` 是 upstream 许可证的 SPDX expression，patch 也适用同一许可证。
+- `program` 是 WireOS 要启动的程序在 runtime image 中的路径：绝对路径，由
+  字母、数字，以及 `+`、`.`、`_`、`-` 组成。有 `Containerfile` 的 port 必须
+  指定它，其他 port 不能指定。
 
 ### 源代码的 SHA-256
 
@@ -113,8 +124,9 @@ scripts/port.sh fetch st     # port.toml 指定的 commit，获取到 source/ �
 scripts/port.sh patch st     # branch "port"：先 patches/，再 files/
 ```
 
-获取是唯一使用网络的步骤：这里的 `fetch`，以及下文的 `rebase` 和 `new`，
-它们也会获取 commit。服务器允许按 hash 获取 commit 时，它只获取
+只有两个步骤使用网络：获取源代码，也就是这里的 `fetch`，以及下文的
+`rebase` 和 `new`，它们也会获取 commit；以及构建 image，也就是 `image`，
+它会下载 Debian 的软件包。服务器允许按 hash 获取 commit 时，`fetch` 只获取
 那一个 commit，否则获取所有 branch 和 tag；它会验证拿到的确实是那个
 commit，而且 SHA-256 与 `port.toml` 中的相同，只要有一项不成立，就不会留下
 `source/`。
@@ -154,8 +166,9 @@ upstream 中的东西：尚未 commit 的修改、git 既未跟踪也未忽略�
 `unsaved`。
 
 ```sh
-scripts/port.sh build st DIR     # 以 source/ 当前的样子运行 recipe
-scripts/port.sh clean st         # 删除 build/
+scripts/port.sh image st         # 用 podman 构建这个 port 的 image
+scripts/port.sh build st DIR     # 以 source/ 当前的样子运行 recipe，然后导出
+scripts/port.sh clean st         # 删除 build/ 和 install/
 scripts/port.sh distclean st     # 删除这个 port 的工作目录
 ```
 
@@ -185,17 +198,65 @@ scripts/port.sh new NAME UPSTREAM COMMIT
 
 `scripts/port.sh build NAME DIR` 会在 port 的 `build/` 目录中运行
 `NAME/scripts/build.sh SOURCE OUT`。`SOURCE` 是应用 patch 后的源代码，
-`OUT` 是 `DIR`，两者都是绝对路径：程序放在 `OUT/bin`。`PORT_BUILD_DIR` 是
-build 目录，`PORT_DIR` 是 port 的目录，`PORT_NAME` 是它的名称。recipe 不
-使用网络，而且只写入 build 目录和 `OUT`：构建之后如果 git 发现源代码有
-变动，构建就算失败。没有 recipe 的 port 什么都不构建。
+`OUT` 是安装的位置，两者都是绝对路径。`PORT_BUILD_DIR` 是 build 目录，
+`PORT_DIR` 是 port 的目录，`PORT_NAME` 是它的名称。recipe 不使用网络，而且
+只写入 build 目录和 `OUT`：构建之后如果 git 发现源代码有变动，构建就算
+失败。
 
-`scripts/build.sh DIR` 会把每个 port 构建到 `DIR` 中，需要时先 fetch 和
-patch，所以第一次运行会使用网络。
+有 `Containerfile` 的 port 是在它的 build image 中编译的，podman 以
+`--network=none` 启动这个 container：recipe 没有网络，除了源代码和 port
+（两者均为只读）以外看不到主机上的任何东西，只能写入 build 目录和 `OUT`。
+`OUT` 是 runtime image 的根目录，所以程序放在 `OUT/usr/bin`。
+`SOURCE_DATE_EPOCH` 是 base 的 snapshot 的时间。主机上不需要编译器。接着
+`build` 会把 runtime image 连同 recipe 安装的东西一起导出，说明见下文。
+
+没有 `Containerfile` 的 port 是在主机上用主机的编译器构建的，程序放在
+`OUT/bin`。这里没有任何 port 是这样构建的。既没有 recipe 也没有
+`Containerfile` 的 port 什么都不构建。
+
+`scripts/build.sh DIR` 会把每个 port 构建到 `DIR` 中，需要时先 fetch、
+patch 并构建它们的 image，所以第一次运行会使用网络。
+
+### Container image
+
+每个 port 都在自己的 container image 中构建和运行，image 中有它依赖的库。
+这是 WireOS 唯一运行非自行从源代码构建的 binary 的地方
+（[原则 3](https://github.com/wireos-dev/wireos/blob/main/docs/philosophy.md)）：
+image 的 base 是 Debian 的 binary 软件包。细节、测量结果，以及 launcher
+service 如何使用 image，见 [docs/images.md](../../images.md)；简述如下：
+
+- **一个固定版本的 base。** `base/base.toml` 用 digest 指定 Debian 的
+  image，并指定读取 `snapshot.debian.org` 的时间，所以同一份 recipe 以后
+  安装的仍是相同软件包的相同版本。每个 port 的 `Containerfile` 有 `build`
+  和 `runtime` 两个 stage，都是 `FROM ${BASE}`：base 的 layer 在 podman 的
+  存储中只存在一份。
+- **podman 只是构建工具。** `scripts/port.sh image NAME` 构建这三个
+  image。系统运行时，没有任何东西在 container 中运行。
+- **image 会导出成一个目录。** `build` 会写出 `DIR/images/NAME/`：
+  `rootfs/` 是只读的 root file system，launcher service 把它作为 app 的
+  sandbox 的 `/`；`manifest.toml` 记录程序、运行时使用的 UID 和 GID、
+  image、base 以及 snapshot；`packages` 列出其中每个 Debian 软件包及其
+  版本；`files` 列出每个文件及其 SHA-256；`setuid` 列出被去掉 setuid 或
+  setgid 位的文件。base 只导出一次，放在 `DIR/images/base/`；port 的 image
+  中与 base 相同的文件，是指向 base 的 hard link：不论有多少 port，在磁盘上
+  和 page cache 中都只有一份。
+- **有 image 的 port 不会在 `DIR/bin` 中放任何东西**：WireOS 会用主机
+  自己的文件系统启动那里的程序。
+- **相同的 recipe 得到相同的 tree。** 导出的文件不带有构建的时间、所有者或
+  umask，而且都不可写入。
+
+```sh
+scripts/port.sh all st out                   # fetch、patch、image、build、导出
+tests/run-image.sh out/images/st -v          # 以 launcher service 将采用的方式启动
+```
 
 ### 信任范围
 
-port 是受信任的：它的 recipe 会被运行。获取来的源代码则不受信任。
+port 是受信任的：它的 recipe 会被运行，port 有 image 时是在没有网络的
+container 中运行。获取来的源代码则不受信任，软件包的内容也一样：两者都不会
+直接在主机上运行，只会在 podman 的 container 中运行（image 安装软件包时有
+网络，编译源代码时绝对没有），以及为了启动程序，在 bubblewrap 的 sandbox
+中运行。
 `fetch`、`patch`、`save`、`status`、`unsaved` 和 `rebase` 不会运行其中的
 任何东西：git 运行时不使用 hook，除了 fetch 以外不使用用户和系统的配置，
 也不使用会运行命令的 transport。`files/` 中的文件不能是 symbolic link、

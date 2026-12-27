@@ -10,16 +10,26 @@ a port; read it first.
 ## Structure
 
 - One directory per port, named for the software: `port.toml`,
-  `patches/`, `files/`, an optional `scripts/build.sh`, and `README.md`,
-  which says what the port changes and why.
+  `patches/`, `files/`, an optional `Containerfile` and
+  `scripts/build.sh`, and `README.md`, which says what the port changes
+  and why.
+- A port is built and run in container images of its own
+  ([docs/images.md](docs/images.md)). `base/` is the base image they
+  share, pinned in `base/base.toml`; `scripts/lib/image.sh` builds the
+  images with podman and exports the runtime image to
+  `DIR/images/NAME`; `scripts/rootfs.sh` makes the root file system of
+  the exported archive, and knows nothing of podman or ports.
+  `tests/run-image.sh` starts an exported image with the arguments of
+  bubblewrap that the launcher service of WireOS is to use: change it
+  and `docs/images.md` together.
 - `scripts/port.sh` is the mechanism. Each subcommand is a function
   `cmd_NAME` in a file of `scripts/lib/`, and its usage is the lines
   there that start with `#:`. `port.sh` itself holds what they share:
   the validation of names, `port.toml`, and how git is run.
 - The upstream source is in the work directory, `PORTS_WORK_DIR`, or
   else `work/` here: `NAME/source`, a git repository with the port on
-  the branch `port`, and `NAME/build`. WireOS sets `PORTS_WORK_DIR` to
-  its `out/ports/linux`.
+  the branch `port`, `NAME/build`, and `NAME/install`. WireOS sets
+  `PORTS_WORK_DIR` to its `out/ports/linux`.
 - What `port.sh` keeps about a port in `source/.git` is listed at the
   top of `scripts/lib/patch.sh`. Work is unsaved when it is reachable
   from `HEAD` or a branch and from no ref under `refs/ports/`, or is
@@ -29,8 +39,11 @@ a port; read it first.
   and sets its version with `scripts/set-version.sh VERSION`
   ([WireOS's design decisions 10 and 13](https://github.com/wireos-dev/wireos/blob/main/docs/design-decisions.md)).
   It calls nothing else here: keep their names and arguments.
-  `scripts/build.sh` puts programs in `DIR/bin` and nothing else in
-  `DIR`: WireOS takes `bin` from it and expects nothing to be left.
+  `scripts/build.sh` puts the exported images in `DIR/images`, and
+  would put the program of a port without images in `DIR/bin`; it puts
+  nothing else in `DIR`. WireOS takes `bin` and `web` from `DIR` today:
+  what it must change to take `images` is in
+  [docs/images.md](docs/images.md#what-wireos-must-change).
 - This repository has no version of its own. `VERSION` holds the version
   of the system. Never change it or make a tag here by hand:
   `scripts/release-world.sh VERSION` in `wireos` does both. The version
@@ -38,7 +51,13 @@ a port; read it first.
 - The tests in `tests/` are functions `test_*` in files `test-*.sh`,
   which `tests/run.sh` runs, each in a directory of its own with git
   repositories made there as upstreams. `tests/run.sh PATTERN` runs
-  those whose names contain the pattern.
+  those whose names contain the pattern. They are fast and offline:
+  `test-image.sh` puts a script in podman's place.
+- The image tests are functions `images_*` in files `images-*.sh`,
+  which `tests/run.sh --images` and `scripts/check.sh --images` run.
+  They need podman, bubblewrap, and the network, and take minutes; run
+  them after a change to a `Containerfile`, `base/`,
+  `scripts/lib/image.sh`, or `scripts/rootfs.sh`.
 
 ## Rules
 
@@ -52,10 +71,24 @@ a port; read it first.
   `save` keeps giving the same bytes. To move to another upstream
   commit, use `scripts/port.sh rebase NAME COMMIT`, which writes
   `commit` and `sha256`.
-- `fetch`, `new`, `rebase`, and `all`, which fetches a port that is not
-  fetched, are the only subcommands that use the network, and
-  `scripts/check.sh` never does. A build recipe does not
-  use it either, and writes only to its build directory and to `OUT`.
+- The network is used for two things only: the source, by `fetch`,
+  `new`, and `rebase`; and Debian's packages, by `image`. `all` does
+  both where they are not done. `scripts/check.sh` never uses it,
+  unless it is given `--images`. A build recipe does not use it either:
+  it runs under `podman run --network=none`, and writes only to its
+  build directory and to `OUT`. Keep `--network=none` on every
+  container that is started; a test verifies it.
+- podman builds images and compiles in them, and is never used to run
+  an app. Docker is not used. Remove the images you build for a test
+  that are not the ports' own, and never prune images you did not make.
+- What is in an image is not trusted either: nothing from an exported
+  root file system is run or followed on the machine. Adding the built
+  files to the image is done in a container, and `scripts/rootfs.sh`
+  refuses to remove or change anything through a symbolic link.
+- The versions of Debian's packages are pinned in one place,
+  `base/base.toml`. A `Containerfile` installs with `apt-get install`
+  from the lists in the base image and never runs `apt-get update` or
+  names another archive.
 - The fetched source is not trusted. Nothing but a port's recipe may
   run anything from it: run git through `g` or `sg` of `port.sh`, which
   have no hooks and no configuration of the user, never as plain `git`,
@@ -63,12 +96,13 @@ a port; read it first.
 - Never let a name or a path leave the work directory: a port's name is
   validated by `check_name`, and what is copied from `files/` by
   `added_files` and `apply_series`.
-- `port.toml` is `key = "value"` lines only, since a shell script reads
-  it. A new field is added to `load_port` and to the README together.
+- `port.toml`, `base.toml`, and the exported `manifest.toml` are
+  `key = "value"` lines only, since a shell script reads them. A new
+  field is added to `load_port` and to the README together.
 - The scripts need nothing but bash, git, and GNU coreutils, findutils,
-  sed, and tar. `scripts/check.sh` lints with ShellCheck when it is
-  installed and says so when it is not; keep the scripts clean of its
-  warnings.
+  sed, and tar, and podman for a port with a `Containerfile`.
+  `scripts/check.sh` lints with ShellCheck when it is installed and
+  says so when it is not; keep the scripts clean of its warnings.
 - All documentation, code comments, commit messages, identifiers, and
   log and error messages are in English.
 - The one exception is the README's translations, in

@@ -1,0 +1,347 @@
+# Container images
+
+**Measured:** 2026-12-27, on Debian 13 (amd64), Linux 6.12, podman
+5.4.2, bubblewrap 0.12.0.
+
+A port is built and run in a container image of its own, which holds
+the libraries it depends on. The base of that image is Debian's binary
+packages. It is the one exception to building everything from source
+([WireOS's principle 3](https://github.com/wireos-dev/wireos/blob/main/docs/philosophy.md)):
+the image is what an app uses, not part of WireOS, so it has to be
+pinned, and what is in it has to be inspectable.
+
+podman builds the images and compiles in them. It is a build tool only:
+when the system runs there is no container runtime. The runtime image
+is exported to a directory, and the launcher service of WireOS starts
+the app with bubblewrap, as it starts every app, with that directory as
+`/` ([the contract](#the-contract-with-the-launcher-service)).
+
+## The images
+
+| Image | Recipe | Contents |
+|---|---|---|
+| base | `base/Containerfile`, `base/base.toml` | `debian:trixie-slim` at a digest; apt reading `snapshot.debian.org` at one time; the user `app` |
+| build | stage `build` of `NAME/Containerfile` | The base, and what the port is compiled with: compilers and `-dev` packages |
+| runtime | stage `runtime` of `NAME/Containerfile` | The base, and what the port runs with: shared libraries |
+
+Both stages of a port are `FROM ${BASE}`. podman stores a layer once,
+so every image of every port shares the layers of the base, and a port
+adds only its own packages.
+
+`base/base.toml` is the one place that pins Debian:
+
+- `debian` is the image, by the digest of its manifest list, which
+  covers every architecture.
+- `snapshot` is a time, `YYYYMMDDTHHMMSSZ`. The base replaces apt's
+  sources with `snapshot.debian.org/archive/debian/SNAPSHOT` and
+  `archive/debian-security/SNAPSHOT`, for `trixie`, `trixie-updates`,
+  and `trixie-security`, and runs `apt-get update` once. The package
+  lists stay in the base image, so a port's `apt-get install` reads no
+  index again and gets the versions of that time, whenever it is run.
+
+The official image names the snapshot it was made from in its
+`/etc/apt/sources.list.d/debian.sources`. `base.toml` uses the same
+time, so `apt-get dist-upgrade` in the base upgrades nothing. Move the
+two together.
+
+The archive is read over HTTP, with `Check-Valid-Until: no`. The image
+has no CA certificates, and installing them would need the archive
+first. apt verifies the signature of the archive's index with the keys
+in the image, and every package by its hash in the index; the date
+check is off because an index of the past has expired by design.
+
+An image is named for the content of its recipe:
+`localhost/linux-ports/base:HASH`, where the hash is of `base.toml` and
+the `Containerfile`, and `localhost/linux-ports/NAME:build-HASH` and
+`:runtime-HASH`, where it is of the port's `Containerfile` and the ID
+of the base image. A recipe that changed is another image, and so is a
+port's on a base that was built anew. `scripts/port.sh image NAME`
+builds what is not there and removes the port's images of other
+recipes; `image --force` builds all three without the cache.
+
+## What uses the network
+
+| Step | Network |
+|---|---|
+| `fetch`, `new`, `rebase` | The upstream's git repository |
+| `image` | The registry, for Debian's image, once; `snapshot.debian.org`, for packages |
+| `build`: the recipe, in the build image | None: `podman run --network=none` |
+| `build`: the export | None: every container is created with `--network=none` |
+| Starting the app | None: the sandbox has no network |
+
+The recipe runs with the source and the port's directory mounted
+read-only, the build directory and the install directory writable, the
+image's own file system read-only, and no capability. It is root in the
+container, which in rootless podman is the user who runs the build, so
+what it writes in the work directory is that user's and `distclean` can
+remove it. `--userns=keep-id` would give the same ownership, and was
+not chosen because it makes podman copy the image's layers to change
+their owner.
+
+The machine needs no compiler and no header.
+
+## The exported directory
+
+`scripts/port.sh build NAME OUT` writes:
+
+| Path | Contents |
+|---|---|
+| `OUT/images/base/` | The base image, exported once. The ports' files are linked to it |
+| `OUT/images/NAME/rootfs/` | The root file system of the app: the runtime image, with what the recipe installed |
+| `OUT/images/NAME/manifest.toml` | What the launcher service needs, and where the files came from |
+| `OUT/images/NAME/packages` | Every Debian package in the image: `NAME TAB VERSION TAB ARCHITECTURE`, in order |
+| `OUT/images/NAME/files` | Every directory, symbolic link, and file: `TYPE TAB MODE TAB WHAT TAB PATH`, where `WHAT` is a file's SHA-256 or a link's target |
+| `OUT/images/NAME/setuid` | The paths that had the setuid or setgid bit, which was taken away |
+
+Nothing is put in `OUT/bin`. WireOS starts a program of `out/bin` on
+the machine's own `/usr`, which is not where a port runs.
+
+`manifest.toml` is `key = "value"` lines, like `port.toml`:
+
+```toml
+name = "st"
+program = "/usr/bin/st"
+commit = "fdaadd5b1e1bc900769b3c38031c0a658e5cd4da"
+source_sha256 = "9cf218deffe0e8ee9027c7b1a9a6d91f6d8ee6fe24171733590e98909dcf007f"
+uid = "1000"
+gid = "1000"
+home = "/home/app"
+image = "e56153f5e37f834c17275ae91b06418def5486b97a33243b528df92a73753b87"
+base = "d3e4e46b27e95454b3249b980e56842db9dd65fa1a2672001399b8528fcc22ca"
+debian = "docker.io/library/debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979"
+snapshot = "20261218T000000Z"
+files_sha256 = "…"
+packages_sha256 = "…"
+```
+
+`program` is from `port.toml`. `uid`, `gid`, and `home` are read from
+the passwd entry of `app` in the image. `image` and `base` are the IDs
+of the runtime image and the base image in podman's storage.
+`files_sha256` and `packages_sha256` are the SHA-256 of the two lists:
+two exports hold the same files exactly when the first is the same.
+
+### How it is exported
+
+1. A container of the runtime image copies the port's `install/` onto
+   its own `/`, with no network, and is exported with `podman export`.
+   The copy is done in the container so that a symbolic link of the
+   image leads into the image, never into the machine.
+2. `scripts/rootfs.sh extract` unpacks the archive as the user, with the
+   permissions it records, whatever the umask. Owners, extended
+   attributes, and file capabilities are not unpacked. A device node
+   cannot be made by a user, so an image with one fails.
+3. `scripts/rootfs.sh finish` refuses anything that is not a file, a
+   directory, or a symbolic link; takes the setuid and setgid bits
+   away and lists what had them; empties `/var/lib/apt/lists`,
+   `/var/cache`, `/var/log`, `/run`, `/tmp`, and `/var/tmp`; removes
+   `/etc/hostname`, `/etc/hosts`, `/etc/resolv.conf`, and `/etc/mtab`,
+   which hold the host name and the name servers of the machine that
+   built the image; makes every file read-only; and sets every time to
+   the snapshot's.
+4. `scripts/rootfs.sh link` makes each file that the base has, at the
+   same path with the same content and permissions, a hard link to the
+   base's.
+
+In Debian's image the setuid programs are `su`, `mount`, `umount`,
+`passwd`, `chsh`, `chfn`, `newgrp`, and `gpasswd`, and `chage`,
+`expiry`, and `unix_chkpwd` are setgid. The sandbox sets
+`no_new_privs` and maps one user, so the bits could give nothing; they
+are removed so that nothing appears to rely on them.
+
+The directories stay writable by the user, so that `rm -rf` removes the
+tree. The files do not: a file with several hard links that is changed
+through one is changed in every image.
+
+## Sharing
+
+Three ways to keep the base's files once were measured with `st`, whose
+runtime image adds 15 packages to the base's 78:
+
+| | On disk for `st` | On disk, base and `st` | At start |
+|---|---|---|---|
+| A copy of the whole image | 96.3 MiB | 178.5 MiB | `--ro-bind ROOTFS /` |
+| Hard links to the base | 12.3 MiB | 94.4 MiB | `--ro-bind ROOTFS /` |
+| An overlay: the base, and a directory of what `st` adds | 10.7 MiB | 92.8 MiB | `--overlay-src BASE --overlay-src UPPER --ro-overlay /` |
+
+Of the 3,034 files of `st`'s image, 2,665 are the base's and 369 its
+own. The 1.6 MiB between hard links and the overlay is the 501
+directories, which every image has for itself.
+
+**Hard links were chosen.** They cost 2% more disk than an overlay and
+keep the start as simple as it can be: one read-only bind mount of one
+directory that is a whole root file system, which can be read, listed,
+and compared with ordinary tools.
+
+**What the page cache shares.** The page cache holds the pages of a
+file by its inode. With hard links, `libc.so.6` of the base and of
+every port is one inode: its pages are in memory once, and are mapped
+by every app of every image. With an overlay it is the same: overlayfs
+reads a file of a lower directory through that directory's inode. With
+copies each image has an inode of its own, and each library is in
+memory once per image; this is the cost
+[WireOS's design decision 7](https://github.com/wireos-dev/wireos/blob/main/docs/design-decisions.md#7-containers-are-the-preferred-isolation)
+accepted, and the shared base removes most of it. What is not shared in
+any of the three: a library that two ports install and the base does
+not have, such as `libX11` for two X11 programs, exists once per port.
+
+**The overlay works here without privilege.** bubblewrap 0.12.0 has
+`--overlay-src` and `--ro-overlay`, and on Linux 6.12 they work in the
+user namespace of an unprivileged user: `st -v` ran on an overlay of
+the base and a directory of `st`'s own files, mounted with
+`userxattr`. It was not chosen because it needs bubblewrap 0.11 and a
+kernel that allows overlayfs in a user namespace (5.11), because a file
+that an image removes from the base needs a whiteout that the export
+would have to write, and because it saves 1.6 MiB per port.
+
+**The limits of hard links.** All images must be on one file system,
+which they are under one `OUT`. A copy of `OUT/images` must keep the
+links: `cp -a`, `rsync -H`, or tar do, and `mv` within a file system
+does. A copy that does not is correct and larger.
+
+### Sizes
+
+| | Size |
+|---|---|
+| `debian:trixie-slim`, in podman | 81.6 MB |
+| Base image, in podman | 103 MB: the package lists of the snapshot are 21 MB |
+| `st` build image | 324 MB, 221 MB over the base: 73 packages |
+| `st` runtime image | 115 MB, 12 MB over the base: 15 packages |
+| podman's storage, all of them | 336 MB |
+| Base, exported | 82.1 MiB, 2,669 files |
+| `st`, exported | 12.3 MiB over the base |
+| A port that installs no package | 1.6 MiB over the base: its directories and symbolic links |
+
+The base is not minimal: it has apt, dpkg, perl-base, and the tools of
+a Debian system, which an app does not need. It is shared, so its size
+is paid once, and a terminal wants a shell and tools. Making it smaller
+is possible later without changing the layout.
+
+## Reproducibility
+
+The exported tree does not depend on when, where, or by whom it was
+built:
+
+- Package versions are those of the snapshot.
+- Permissions are the archive's, not the umask's. Every file is the
+  user's.
+- Every time is the snapshot's. `SOURCE_DATE_EPOCH` is set to it for
+  the recipe.
+- What differs between two builds of an image is removed: apt's lists
+  and caches, the logs of dpkg, the cache of `ldconfig`, and the
+  build machine's host name and name servers.
+
+`tests/images-st.sh` builds the images of `st` twice, the second time
+without the cache, so that the index is read and every package is
+downloaded and installed again, compiles twice, and compares: the lists
+of files with their SHA-256, the packages, and the permissions and
+times of the trees were identical, for the base and for `st`. No file
+had to be excluded from the comparison.
+
+What is not reproducible is the images in podman's storage: their IDs
+differ between two builds, since an image records when it was made.
+`image` and `base` in `manifest.toml` therefore differ, and
+`files_sha256` and `packages_sha256` are what to compare. That `st`
+compiles to the same bytes was seen in one build directory, `/build`
+in the container; a compiler on another machine's image is the same
+compiler.
+
+## The contract with the launcher service
+
+This is what the launcher service has to do to start the app of
+`out/images/NAME`. `tests/run-image.sh` does exactly this, and the
+image tests start `st` with it. The arguments are those of
+`crates/wireos-launcher/src/sandbox.rs` today, with three changes.
+
+```sh
+bwrap \
+    --unshare-all --unshare-user \
+    --uid UID --gid GID \
+    --disable-userns \
+    --cap-drop ALL \
+    --die-with-parent \
+    --new-session \
+    --clearenv \
+    --ro-bind DIR/rootfs / \
+    --proc /proc --dev /dev \
+    --remount-ro /dev \
+    --chdir / -- PROGRAM
+```
+
+`DIR` is `out/images/NAME`, made absolute and resolved, and `UID`,
+`GID`, and `PROGRAM` are `uid`, `gid`, and `program` of
+`DIR/manifest.toml`.
+
+**What stays:** the namespaces for users, processes, the network, IPC,
+host names, and cgroups; no namespaces inside; no capability; the app
+ends with the launcher service; no terminal; an empty environment;
+`/proc` and `/dev` of the sandbox's own; standard input is the socket
+to the launcher service, and no other descriptor is passed.
+
+**What changes:**
+
+1. `--ro-bind DIR/rootfs /` replaces the six `--ro-bind-try` of the
+   machine's `/usr`, `/lib`, `/lib64`, `/bin`, `/sbin`, and
+   `/etc/ld.so.cache`. None of them is bound any more: the app sees no
+   file of the machine.
+2. The program is not bound at `/app/NAME`. It is in the image, and
+   `PROGRAM` is its path there. It is resolved in the sandbox, after
+   the root has changed, so the launcher service does not look it up
+   on the machine.
+3. `--uid UID --gid GID` is new. Today the app keeps the UID of the
+   user who runs the launcher service, which differs from machine to
+   machine, so no image could hold a passwd entry for it. Mapped to the
+   fixed UID 1000, the app is the user `app` of the image's
+   `/etc/passwd` on every machine. bubblewrap allows `--uid` with
+   `--unshare-user` and `--disable-userns`, without privilege.
+
+`--remount-ro /` is no longer needed, since `/` is a read-only bind
+mount and not bubblewrap's tmpfs; it does no harm. `/proc` and `/dev`
+exist in the image as empty directories to mount on.
+
+**What a terminal needs, and where it comes from:**
+
+| Need | Source |
+|---|---|
+| A passwd and group entry for its UID | The base image: `app`, 1000:1000, with `--uid` and `--gid` as above. `id -un` prints `app` in the sandbox |
+| `/dev/ptmx` and `/dev/pts` | `--dev /dev`, as today |
+| A shell | The base image: `/bin/sh` is dash, and bash is there |
+| terminfo `st-256color` | The port's recipe compiles `st.info` with `tic` into `/usr/share/terminfo` |
+| `HOME` | `/home/app` exists in the image, read-only. `st` sets `HOME`, `USER`, `SHELL`, and `TERM` for the shell from the passwd entry, so `--clearenv` can stay |
+| A writable `HOME` | Not in the contract. The launcher service adds `--size BYTES --tmpfs /home/app` for a home in memory with a limit, which was tried and refuses a write beyond the limit, or `--bind STORAGE /home/app` once a user has storage. Today's sandbox has nothing writable on purpose: a tmpfs is memory |
+| `PATH` | Not set. dash and bash fall back to a default that has `/usr/bin`. The launcher service may add `--setenv PATH /usr/bin` |
+
+### What WireOS must change
+
+1. **`scripts/make-world.sh`** takes `bin` and `web` from its stage
+   directory and then removes the directory with `rmdir`, which fails
+   when `images` is there. It has to take `images` the same way, into
+   `out/images`, with `mv`, which keeps the hard links.
+2. **`out/ports/linux`**, the work directory, is where the sources are,
+   and must not be replaced: the exported images are in `out/images`,
+   not under `out/ports`, for that reason.
+3. **The registry and the sandbox.** An app that has an image is
+   started as above, from its manifest, and not as `out/bin/NAME`. The
+   check of `make-world.sh` that every app of the registry is in
+   `out/bin` has to accept an app that is in `out/images`.
+4. **The build machine** needs podman, rootless, and the network to
+   build the images the first time: 82 MB for Debian's image, and the
+   packages. CI has to have both, or the images have to be built
+   elsewhere and stored.
+5. **Replacing `out/images` while the system runs** removes the files
+   under the bind mount of an app that is open: what it has mapped
+   stays, and what it opens next is gone. `out/bin` has the same
+   property for one file; an image has many.
+6. **`world.lock`** does not name this repository yet.
+
+## Not verified
+
+- The launcher service was not changed: the contract was run with
+  `tests/run-image.sh` only.
+- `st` with a PTY in the image. Upstream's `st` stops at "can't open
+  display" before it starts a shell; the shell, the passwd entry, and
+  terminfo were each checked by running a program in the sandbox.
+- Any architecture but amd64, any kernel but 6.12, a machine with
+  SELinux, and podman with a systemd user session: here it has none,
+  and `scripts/port.sh` passes `--cgroup-manager=cgroupfs` in that case.
+- That `snapshot.debian.org` keeps serving a snapshot, at a usable
+  rate, for as long as a recipe is used.

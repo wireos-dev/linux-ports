@@ -13,7 +13,7 @@ app: one that sends a scene graph to the display, not pixels.
 
 | Port | Upstream | State |
 |---|---|---|
-| [st](st/README.md) | [st](https://st.suckless.org), a terminal emulator that uses no toolkit | A placeholder that proves the cycle of fetch, patch, save, and build. It is not a ViewWire app yet |
+| [st](st/README.md) | [st](https://st.suckless.org), a terminal emulator that uses no toolkit | A placeholder that proves the cycle of fetch, patch, save, build in a container image, and export. It is not a ViewWire app yet |
 
 GTK 4 and then [Ghostty](https://ghostty.org) are to follow.
 
@@ -26,6 +26,7 @@ Each port is a directory named for the software:
 | `NAME/port.toml` | The upstream repository, the commit, the SHA-256 of its source, the license, and a summary |
 | `NAME/patches/` | The changes to the files upstream has, as a patch series made by `git format-patch` |
 | `NAME/files/` | The files upstream does not have, added to the source as a whole |
+| `NAME/Containerfile` | The container images the port is built in and runs in, optional: the stages `build` and `runtime`, each on the base image |
 | `NAME/scripts/build.sh` | The build recipe of the port, optional |
 | `NAME/README.md` | What the port changes, and why |
 
@@ -33,9 +34,12 @@ The rest is the mechanism:
 
 | Path | Contents |
 |---|---|
-| `scripts/port.sh` | Works on one port: `fetch`, `patch`, `save`, `status`, `build`, `rebase`, `new`, and the others below. Each subcommand is a file of `scripts/lib/` |
+| `scripts/port.sh` | Works on one port: `fetch`, `patch`, `save`, `status`, `image`, `build`, `rebase`, `new`, and the others below. Each subcommand is a file of `scripts/lib/` |
+| `base/` | The base image that the images of every port start from: `base.toml` pins Debian by the digest of its image and by the time of its snapshot, and `Containerfile` builds it |
+| `scripts/rootfs.sh` | Makes a root file system in a directory of an image's archive; `scripts/port.sh build` calls it |
 | `scripts/build.sh DIR`, `scripts/check.sh`, `scripts/clean.sh`, `scripts/set-version.sh VERSION` | What WireOS builds, checks, and cleans every repository through, and gives it the version of the system with. It calls nothing else here |
-| `tests/` | The tests of `scripts/port.sh`, which `scripts/check.sh` runs. They use git repositories made on the spot as upstreams, and no network |
+| `tests/` | The tests of `scripts/port.sh`, which `scripts/check.sh` runs. They use git repositories made on the spot as upstreams, and no network. The image tests, which build images with podman and use the network, are run by `scripts/check.sh --images` only |
+| `docs/images.md` | The container images: their layout, what they share, and what the launcher service of WireOS does with one |
 | `VERSION` | The version of the system, as every repository of WireOS carries it. It is not the version of any port |
 
 The upstream source is never committed here. It is fetched into the
@@ -45,6 +49,7 @@ The upstream source is never committed here. It is fetched into the
 |---|---|
 | `$PORTS_WORK_DIR/NAME/source/` | The upstream source, a git repository, with the port's patches and files as commits on the branch `port` |
 | `$PORTS_WORK_DIR/NAME/build/` | What the port's recipe keeps between builds |
+| `$PORTS_WORK_DIR/NAME/install/` | What the recipe of a port with images installed, before it is added to the runtime image |
 
 `PORTS_WORK_DIR` is `work/` in this repository unless it is set, and git
 ignores that directory. WireOS sets it to its `out/ports/linux`.
@@ -52,7 +57,9 @@ ignores that directory. WireOS sets it to its `out/ports/linux`.
 the tests do.
 
 The scripts need bash, git, and GNU coreutils, findutils, sed, and tar,
-which a Debian system has.
+which a Debian system has. A port with a `Containerfile` also needs
+[podman](https://podman.io), to build its images and to compile in
+one; it needs no compiler and no header on the machine.
 
 ### port.toml
 
@@ -63,14 +70,15 @@ commit = "fdaadd5b1e1bc900769b3c38031c0a658e5cd4da"
 sha256 = "9cf218deffe0e8ee9027c7b1a9a6d91f6d8ee6fe24171733590e98909dcf007f"
 license = "MIT"
 summary = "A terminal emulator that uses no toolkit; a placeholder port that proves the cycle"
+program = "/usr/bin/st"
 ```
 
 The file is read by a shell script and not by a TOML parser, so it is
 kept to a subset of TOML that both read the same way: comments, blank
 lines, and lines of the form `key = "value"` with exactly that spacing
-and no escape in the value. All six keys are required, each once, and
-any other key is an error; a field that is added later, such as the
-dependencies or the container image, is added to the script with it.
+and no escape in the value. The first six keys are required, each
+once, and any other key but `program` is an error; a field that is
+added later is added to the script with it.
 
 - `name` is the name of the directory: lower-case letters, digits, and
   `+`, `.`, `_`, `-`, starting with a letter or a digit.
@@ -81,6 +89,9 @@ dependencies or the container image, is added to the script with it.
 - `sha256` is the SHA-256 of the source at that commit, defined below.
 - `license` is the SPDX expression of the upstream's license, which the
   patches are under too.
+- `program` is the path, in the runtime image, of the program that
+  WireOS starts: absolute, of letters, digits, and `+`, `.`, `_`, `-`.
+  A port with a `Containerfile` must give it, and no other port may.
 
 ### The SHA-256 of the source
 
@@ -119,8 +130,10 @@ scripts/port.sh fetch st     # the commit of port.toml, into source/, verified
 scripts/port.sh patch st     # the branch "port": patches/, then files/
 ```
 
-Fetching is the only step that uses the network: `fetch` here, and
-`rebase` and `new` below, which fetch a commit too. It fetches the one
+Two steps use the network, and no other: fetching the source, which is
+`fetch` here, and `rebase` and `new` below, which fetch a commit too;
+and building the images, which is `image`, and downloads Debian's
+packages. `fetch` fetches the one
 commit where the server gives a commit by its hash, and every branch
 and tag where it does not; it verifies that it has exactly that commit
 and that the SHA-256 is the one in `port.toml`, and leaves no `source/`
@@ -166,8 +179,9 @@ port that was changed since it was applied. The work directory is under
 before removing it.
 
 ```sh
-scripts/port.sh build st DIR     # run the recipe on source/ as it is
-scripts/port.sh clean st         # remove build/
+scripts/port.sh image st         # build the images of the port, with podman
+scripts/port.sh build st DIR     # run the recipe on source/ as it is, and export
+scripts/port.sh clean st         # remove build/ and install/
 scripts/port.sh distclean st     # remove the work directory of the port
 ```
 
@@ -197,19 +211,75 @@ work as above.
 
 `scripts/port.sh build NAME DIR` runs `NAME/scripts/build.sh SOURCE OUT`
 in the port's `build/` directory. `SOURCE` is the patched source and
-`OUT` is `DIR`, both absolute: a program goes in `OUT/bin`.
-`PORT_BUILD_DIR` is the build directory, `PORT_DIR` the port's
-directory, and `PORT_NAME` its name. A recipe does not use the network,
-and writes only to the build directory and to `OUT`: the build fails if
-git sees a change in the source afterwards. A port without a recipe
-builds nothing.
+`OUT` is where to install, both absolute. `PORT_BUILD_DIR` is the build
+directory, `PORT_DIR` the port's directory, and `PORT_NAME` its name. A
+recipe does not use the network, and writes only to the build directory
+and to `OUT`: the build fails if git sees a change in the source
+afterwards.
+
+A port with a `Containerfile` is compiled in its build image, in a
+container that podman starts with `--network=none`: the recipe has no
+network, sees nothing of the machine but the source and the port, both
+read-only, and writes to the build directory and to `OUT`, which is the
+root of the runtime image, so a program goes in `OUT/usr/bin`.
+`SOURCE_DATE_EPOCH` is the time of the base's snapshot. The machine
+needs no compiler. `build` then exports the runtime image, with what
+the recipe installed, as described below.
+
+A port without a `Containerfile` is built on the machine, with the
+compilers it has, and a program goes in `OUT/bin`. No port here is built
+that way. A port without a recipe and without a `Containerfile` builds
+nothing.
 
 `scripts/build.sh DIR` builds every port into `DIR`, fetching and
-patching those that need it, and so uses the network the first time.
+patching those that need it and building their images, and so uses the
+network the first time.
+
+### Container images
+
+A port is built and run in a container image of its own, which holds
+the libraries it depends on. This is the one place where WireOS runs
+binaries it did not build from source
+([principle 3](https://github.com/wireos-dev/wireos/blob/main/docs/philosophy.md)):
+the image's base is Debian's binary packages. [docs/images.md](docs/images.md)
+has the details, the measurements, and what the launcher service does
+with an image; in short:
+
+- **One base, pinned.** `base/base.toml` names Debian's image by its
+  digest and the time at which `snapshot.debian.org` is read, so the
+  same recipe installs the same versions of the same packages later.
+  Every port's `Containerfile` has two stages, `build` and `runtime`,
+  both `FROM ${BASE}`: the base's layers exist once in podman's storage.
+- **podman is a build tool only.** `scripts/port.sh image NAME` builds
+  the three images. Nothing runs in a container when the system does.
+- **An image is exported to a directory.** `build` writes
+  `DIR/images/NAME/`: `rootfs/`, a read-only root file system that the
+  launcher service gives the app's sandbox as `/`; `manifest.toml`,
+  which names the program, the UID and GID it runs as, the images, the
+  base, and the snapshot; `packages`, every Debian package in it with
+  its version; `files`, every file with its SHA-256; and `setuid`, the
+  files whose setuid or setgid bit was taken away. The base is exported
+  once, to `DIR/images/base/`, and a file that a port's image has
+  unchanged from the base is a hard link to it: one file on disk and in
+  the page cache, for all ports.
+- **Nothing is put in `DIR/bin`** for a port with images: WireOS starts
+  what is there on the machine's own file system.
+- **The same tree for the same recipe.** No time, owner, or umask of the
+  build is in the exported files, and none can be written.
+
+```sh
+scripts/port.sh all st out                   # fetch, patch, image, build, export
+tests/run-image.sh out/images/st -v          # start it as the launcher service will
+```
 
 ### What is trusted
 
-The port is trusted: its recipe is run. The fetched source is not.
+The port is trusted: its recipe is run, in a container with no network
+when the port has images. The fetched source is not, and neither is
+what is in a package: nothing of either is run on the machine itself,
+only in a container of podman, which has the network while an image
+installs its packages and never while the source is compiled, and in
+the sandbox of bubblewrap, to start the program.
 `fetch`, `patch`, `save`, `status`, `unsaved`, and `rebase` run nothing
 from it: git runs without hooks, without the user's and the system's
 configuration except to fetch, and without the transport that runs a
