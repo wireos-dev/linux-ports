@@ -1,0 +1,26 @@
+# How nanopb generates C for ViewWire's protocol: where a field's size
+# is not known from the .proto, whether it is an array of a fixed size
+# in the struct, with the protocol's own limit, or a pointer that the
+# program sets. Nothing here changes what is on the wire.
+#
+# Pointers are for what an app sends and never receives, so that
+# nothing is allocated to decode: no message of DisplayToApp has one.
+
+# At most 4096 bytes, of the program's own.
+viewwire.v1.Text.content                 type:FT_POINTER
+# At most 64 bytes, and a terminating zero.
+viewwire.v1.Font.family                  max_size:65
+# At most 2048 bytes.
+viewwire.v1.Image.url                    type:FT_POINTER
+viewwire.v1.LayerList.ids                type:FT_POINTER
+viewwire.v1.Gradient.stops               max_count:8
+viewwire.v1.SetGestureValue.bindings     type:FT_POINTER
+viewwire.v1.SetGestureValue.snap_points  max_count:16
+viewwire.v1.Animate.keyframes            type:FT_POINTER
+viewwire.v1.Animate.keyframe_easings     type:FT_POINTER
+
+# What the display sends: bounded by the protocol, so a longer string
+# fails to decode and the event is dropped.
+viewwire.v1.KeyEvent.code                max_size:33
+viewwire.v1.KeyEvent.key                 max_size:65
+viewwire.v1.KeyEvent.text                max_size:65
