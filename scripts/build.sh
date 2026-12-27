@@ -18,9 +18,9 @@ mkdir -p "$1/bin"
 dir=$(cd "$1" && pwd)
 
 cd "$(dirname "$0")/.."
-ports=$(scripts/port.sh list)
-for port in $ports; do
+built=""
+for port in $(scripts/port.sh list); do
     scripts/port.sh all "$port" "$dir"
+    built="$built $port"
 done
-echo "Built ${ports:-no port} into $dir" | tr '\n' ' '
-echo
+echo "Built${built:- no port} into $dir"

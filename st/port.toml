@@ -1,0 +1,6 @@
+name = "st"
+upstream = "https://git.suckless.org/st"
+commit = "fdaadd5b1e1bc900769b3c38031c0a658e5cd4da"
+sha256 = "9cf218deffe0e8ee9027c7b1a9a6d91f6d8ee6fe24171733590e98909dcf007f"
+license = "MIT"
+summary = "A terminal emulator that uses no toolkit; a placeholder port that proves the cycle"

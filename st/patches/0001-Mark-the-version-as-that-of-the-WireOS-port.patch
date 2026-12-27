@@ -1,0 +1,23 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Justin Chuang <justin.chuang@gmail.com>
+Date: Sun, 27 Dec 2026 12:00:00 +0000
+Subject: Mark the version as that of the WireOS port
+
+A placeholder, to prove that the port can be fetched, patched, and
+saved. st -v prints the version, so a program built from this tree can
+be told from upstream.
+---
+ config.mk | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/config.mk b/config.mk
+index 2fc854e576a0de4b98991faf23f312d7984447d0..c38e6ff4fd0559af725f0afe18ba6c8debf0793a 100644
+--- a/config.mk
++++ b/config.mk
+@@ -1,5 +1,5 @@
+ # st version
+-VERSION = 0.9.3
++VERSION = 0.9.3-wireos
+ 
+ # Customize below to fit your system
+ 
