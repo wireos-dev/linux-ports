@@ -17,7 +17,7 @@ VWCFLAGS = -std=c99 -Wall -Wextra -Werror -D_POSIX_C_SOURCE=200809L -DGHOSTTY_ST
 	-I$(VT)/include -I$(VIEWWIRE) -I$(WIREOS) -I$(NANOPB_INC) $(CPPFLAGS) $(CFLAGS)
 LIBS = $(VIEWWIRE)/libviewwire.a $(WIREOS)/libwireos.a -lprotobuf-nanopb $(VT)/lib/libghostty-vt.a -lm
 
-OBJ = main.o screen.o keys.o settings.o theme.o
+OBJ = main.o screen.o keys.o settings.o theme.o mouse.o
 
 all: ghostty-vw
 
@@ -31,12 +31,14 @@ settings.o: settings.c ghostty-vw.h
 	$(CC) $(VWCFLAGS) -c settings.c
 theme.o: theme.c ghostty-vw.h
 	$(CC) $(VWCFLAGS) -c theme.c
+mouse.o: mouse.c ghostty-vw.h
+	$(CC) $(VWCFLAGS) -c mouse.c
 
 ghostty-vw: $(OBJ)
 	$(CC) -o $@ $(OBJ) $(LIBS) $(LDFLAGS)
 
-test: test.c keys.o screen.o settings.o theme.o
-	$(CC) $(VWCFLAGS) -o $@ test.c keys.o screen.o settings.o theme.o $(LIBS) $(LDFLAGS)
+test: test.c keys.o screen.o settings.o theme.o mouse.o
+	$(CC) $(VWCFLAGS) -o $@ test.c keys.o screen.o settings.o theme.o mouse.o $(LIBS) $(LDFLAGS)
 
 check: ghostty-vw test
 	./test

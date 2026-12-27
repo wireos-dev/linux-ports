@@ -1,7 +1,7 @@
 /*
  * The tests of what the front end works out without a display or a
- * shell: the keys' names and sequences, the grid, the settings, and the
- * theme files. Run by "make check"; the image tests of linux-ports test
+ * shell: the keys' names and sequences, the grid, the settings, the
+ * theme files, and the pointer and the wheel. Run by "make check"; the image tests of linux-ports test
  * the rest.
  */
 #include <stdarg.h>
@@ -28,11 +28,25 @@ die(const char *fmt, ...)
 	exit(1);
 }
 
+/* What the terminal sent the shell, since sent() last read it. */
+static char ptyout[4096];
+static size_t ptylen;
+
 void
 pty_send(const void *data, size_t len)
 {
-	(void)data;
-	(void)len;
+	if (ptylen + len < sizeof(ptyout)) {
+		memcpy(ptyout + ptylen, data, len);
+		ptylen += len;
+	}
+}
+
+static const char *
+sent(void)
+{
+	ptyout[ptylen] = '\0';
+	ptylen = 0;
+	return ptyout;
 }
 
 #define CHECK(condition) \
@@ -592,6 +606,204 @@ test_a_theme_sets_the_default_colors(void)
 	CHECK(!memcmp(palette, builtin, sizeof(palette)));
 }
 
+/* --- The pointer and the wheel --- */
+
+/* The grid of the tests: 80 by 24 cells of 9 by 18. */
+static const Grid G = { 80, 24, 9, 18, 15 };
+
+static void
+vt(const char *text)
+{
+	ghostty_terminal_vt_write(term, (const uint8_t *)text, strlen(text));
+}
+
+/* A pointer event at the middle of the cell (col, row), with the
+ * button and the buttons held after it. */
+static int
+pointer(viewwire_v1_PointerEvent_Phase phase, int col, int row, uint32_t button, uint32_t buttons,
+        int shift)
+{
+	viewwire_v1_PointerEvent e = viewwire_v1_PointerEvent_init_zero;
+
+	e.phase = phase;
+	e.pointer_id = 1;
+	e.x = BORDER + col * G.cw + 4;
+	e.y = BORDER + row * G.ch + 9;
+	e.layer_id = 1;
+	e.button = button;
+	e.buttons = buttons;
+	e.shift = shift;
+	return mouse_pointer(term, G, &e);
+}
+
+static int
+wheel(float dy, viewwire_v1_WheelEvent_DeltaMode delta_mode)
+{
+	viewwire_v1_WheelEvent e = viewwire_v1_WheelEvent_init_zero;
+
+	e.layer_id = 1;
+	e.x = BORDER + 4;
+	e.y = BORDER + 9;
+	e.delta_y = dy;
+	e.delta_mode = delta_mode;
+	return mouse_wheel(term, G, &e);
+}
+
+static int
+at_bottom(void)
+{
+	bool active = false;
+
+	ghostty_terminal_get(term, GHOSTTY_TERMINAL_DATA_VIEWPORT_ACTIVE, &active);
+	return active;
+}
+
+static int
+selection(void)
+{
+	GhosttySelection sel;
+
+	memset(&sel, 0, sizeof(sel));
+	return ghostty_terminal_get(term, GHOSTTY_TERMINAL_DATA_SELECTION, &sel) == GHOSTTY_SUCCESS;
+}
+
+/* Without mouse reports, the wheel scrolls through the scrollback, by
+ * lines, by rows of pixels with the fraction kept, and by pages; a key
+ * that is typed goes back to the bottom. */
+static void
+test_the_wheel_scrolls_the_scrollback(void)
+{
+	GhosttyTerminalScrollbar bar;
+	int i;
+
+	ghostty_terminal_reset(term);
+	for (i = 0; i < 100; i++)
+		vt("line\r\n");
+	CHECK(at_bottom());
+	CHECK(!wheel(1, viewwire_v1_WheelEvent_DeltaMode_DELTA_MODE_LINE));
+	CHECK(wheel(-3, viewwire_v1_WheelEvent_DeltaMode_DELTA_MODE_LINE));
+	CHECK(!at_bottom());
+	memset(&bar, 0, sizeof(bar));
+	CHECK(ghostty_terminal_get(term, GHOSTTY_TERMINAL_DATA_SCROLLBAR, &bar) == GHOSTTY_SUCCESS);
+	CHECK(bar.total - bar.offset - bar.len == 3);
+	/* Half a row, twice, is a row. */
+	CHECK(!wheel(9, viewwire_v1_WheelEvent_DeltaMode_DELTA_MODE_PIXEL));
+	CHECK(wheel(9, viewwire_v1_WheelEvent_DeltaMode_DELTA_MODE_PIXEL));
+	CHECK(ghostty_terminal_get(term, GHOSTTY_TERMINAL_DATA_SCROLLBAR, &bar) == GHOSTTY_SUCCESS);
+	CHECK(bar.total - bar.offset - bar.len == 2);
+	CHECK(wheel(-1, viewwire_v1_WheelEvent_DeltaMode_DELTA_MODE_PAGE));
+	CHECK(ghostty_terminal_get(term, GHOSTTY_TERMINAL_DATA_SCROLLBAR, &bar) == GHOSTTY_SUCCESS);
+	CHECK(bar.total - bar.offset - bar.len == 26);
+	CHECK(mouse_typed(term));
+	CHECK(at_bottom());
+	CHECK(!strcmp(sent(), ""));
+}
+
+/* In the alternate screen, without mouse reports, the wheel is the
+ * cursor keys, as the modes have them; with mode 1007 off, nothing. */
+static void
+test_the_wheel_is_the_cursor_keys_in_the_alternate_screen(void)
+{
+	ghostty_terminal_reset(term);
+	vt("\033[?1049h");
+	wheel(2, viewwire_v1_WheelEvent_DeltaMode_DELTA_MODE_LINE);
+	CHECK(!strcmp(sent(), "\033[B\033[B"));
+	vt("\033[?1h");
+	wheel(-1, viewwire_v1_WheelEvent_DeltaMode_DELTA_MODE_LINE);
+	CHECK(!strcmp(sent(), "\033OA"));
+	vt("\033[?1007l");
+	wheel(-1, viewwire_v1_WheelEvent_DeltaMode_DELTA_MODE_LINE);
+	CHECK(!strcmp(sent(), ""));
+	vt("\033[?1049l");
+}
+
+/* A program that asks for mouse reports gets presses, releases, drags,
+ * and the wheel, with the modifiers, in the format it asked for. */
+static void
+test_a_program_that_asks_gets_mouse_reports(void)
+{
+	viewwire_v1_PointerEvent_Phase down = viewwire_v1_PointerEvent_Phase_PHASE_DOWN;
+	viewwire_v1_PointerEvent_Phase up = viewwire_v1_PointerEvent_Phase_PHASE_UP;
+	viewwire_v1_PointerEvent_Phase move = viewwire_v1_PointerEvent_Phase_PHASE_MOVE;
+
+	ghostty_terminal_reset(term);
+	vt("\033[?1000h\033[?1006h");
+	pointer(down, 2, 3, 0, 1, 0);
+	pointer(up, 2, 3, 0, 0, 0);
+	CHECK(!strcmp(sent(), "\033[<0;3;4M\033[<0;3;4m"));
+	/* The secondary button. */
+	pointer(viewwire_v1_PointerEvent_Phase_PHASE_BUTTON_DOWN, 0, 0, 2, 4, 0);
+	pointer(viewwire_v1_PointerEvent_Phase_PHASE_BUTTON_UP, 0, 0, 2, 0, 0);
+	CHECK(!strcmp(sent(), "\033[<2;1;1M\033[<2;1;1m"));
+	/* Normal tracking reports no motion; button tracking a drag, once
+	 * for each cell; any-event tracking motion too. */
+	pointer(move, 5, 5, 0, 0, 0);
+	CHECK(!strcmp(sent(), ""));
+	vt("\033[?1002h");
+	pointer(down, 1, 1, 0, 1, 0);
+	pointer(move, 2, 1, 0, 1, 0);
+	pointer(move, 2, 1, 0, 1, 0);
+	pointer(move, 3, 1, 0, 0, 0);
+	CHECK(!strcmp(sent(), "\033[<0;2;2M\033[<32;3;2M"));
+	pointer(up, 3, 1, 0, 0, 0);
+	vt("\033[?1003h");
+	sent();
+	pointer(move, 6, 0, 0, 0, 0);
+	CHECK(!strcmp(sent(), "\033[<35;7;1M"));
+	/* The wheel: 64 up, 65 down, once for each line. */
+	wheel(-1, viewwire_v1_WheelEvent_DeltaMode_DELTA_MODE_LINE);
+	wheel(2, viewwire_v1_WheelEvent_DeltaMode_DELTA_MODE_LINE);
+	CHECK(!strcmp(sent(), "\033[<64;1;1M\033[<65;1;1M\033[<65;1;1M"));
+	/* Shift is the user's: it selects, and nothing is reported. */
+	pointer(down, 0, 2, 0, 1, 1);
+	pointer(move, 4, 2, 0, 1, 1);
+	pointer(up, 4, 2, 0, 0, 1);
+	CHECK(selection());
+	CHECK(!strcmp(sent(), ""));
+	/* A press reported to the program takes the selection away. */
+	pointer(down, 0, 0, 0, 1, 0);
+	pointer(up, 0, 0, 0, 0, 0);
+	CHECK(!selection());
+	sent();
+	vt("\033[?1003l\033[?1002l\033[?1000l\033[?1006l");
+}
+
+/* Without mouse reports, the primary button selects: a drag selects
+ * cells, a click takes the selection away, and a double click selects
+ * a word. Other buttons select nothing. */
+static void
+test_the_primary_button_selects(void)
+{
+	viewwire_v1_PointerEvent_Phase down = viewwire_v1_PointerEvent_Phase_PHASE_DOWN;
+	viewwire_v1_PointerEvent_Phase up = viewwire_v1_PointerEvent_Phase_PHASE_UP;
+	viewwire_v1_PointerEvent_Phase move = viewwire_v1_PointerEvent_Phase_PHASE_MOVE;
+
+	ghostty_terminal_reset(term);
+	vt("hello world\r\nsecond line");
+	CHECK(!pointer(down, 0, 0, 0, 1, 0));
+	CHECK(pointer(move, 4, 0, 0, 1, 0));
+	pointer(up, 4, 0, 0, 0, 0);
+	CHECK(selection());
+	/* A drag ends at its release. */
+	CHECK(!pointer(move, 8, 1, 0, 0, 0));
+	CHECK(pointer(down, 8, 1, 0, 1, 0));
+	CHECK(!selection());
+	pointer(up, 8, 1, 0, 0, 0);
+	/* A double click selects "second". */
+	pointer(down, 2, 1, 0, 1, 0);
+	pointer(up, 2, 1, 0, 0, 0);
+	CHECK(!selection());
+	CHECK(pointer(down, 2, 1, 0, 1, 0));
+	pointer(up, 2, 1, 0, 0, 0);
+	CHECK(selection());
+	CHECK(mouse_typed(term));
+	CHECK(!selection());
+	pointer(viewwire_v1_PointerEvent_Phase_PHASE_BUTTON_DOWN, 0, 0, 2, 4, 0);
+	pointer(viewwire_v1_PointerEvent_Phase_PHASE_BUTTON_UP, 4, 0, 2, 0, 0);
+	CHECK(!selection());
+	CHECK(!strcmp(sent(), ""));
+}
+
 int
 main(void)
 {
@@ -611,6 +823,11 @@ main(void)
 	test_the_menu_is_sent_as_the_settings_are();
 	test_a_theme_sets_the_default_colors();
 	remove_themes();
+	mouse_setup();
+	test_the_wheel_scrolls_the_scrollback();
+	test_the_wheel_is_the_cursor_keys_in_the_alternate_screen();
+	test_a_program_that_asks_gets_mouse_reports();
+	test_the_primary_button_selects();
 	ghostty_terminal_free(term);
 	if (failures) {
 		fprintf(stderr, "%d check(s) failed\n", failures);

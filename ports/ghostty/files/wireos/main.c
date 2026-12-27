@@ -378,11 +378,16 @@ handle(const viewwire_v1_DisplayToApp *event)
 		if (settings_shortcut(&settings, &event->body.key, &what))
 			return changed(what);
 		n = key_encode(term, &event->body.key, buf, sizeof(buf));
-		if (n)
+		if (n) {
 			pty_send(buf, n);
+			mouse_typed(term);
+		}
 		return n > 0;
+	case viewwire_v1_DisplayToApp_pointer_tag:
+		return mouse_pointer(term, grid, &event->body.pointer);
+	case viewwire_v1_DisplayToApp_wheel_tag:
+		return mouse_wheel(term, grid, &event->body.wheel);
 	default:
-		/* The pointer is not used yet. */
 		return 0;
 	}
 }
@@ -476,6 +481,7 @@ run(void)
 	}
 
 	setup();
+	mouse_setup();
 	screen_setup(term);
 	resize();
 	spawn();

@@ -8,6 +8,8 @@
  *   settings.c the font size and the theme, and the app's menu, which
  *              sets them over WireOS's system channel
  *   theme.c    Ghostty's theme files
+ *   mouse.c    the display's pointer and wheel: mouse reports, the
+ *              selection, and scrolling through the scrollback
  *
  * libghostty-vt is the terminal: it parses what the shell writes and
  * keeps the screen, the scrollback, the styles, and the modes. It draws
@@ -93,7 +95,6 @@ enum {
 typedef struct {
 	unsigned has;
 	uint32_t background, foreground, cursor, cursor_text;
-	/* Read, and not used: the terminal has no selection yet. */
 	uint32_t selection_background, selection_foreground;
 	uint32_t palette[256];
 	uint8_t palette_set[256];
@@ -157,6 +158,20 @@ int settings_menu(ws_channel *ch, const Settings *settings);
 /* Sets the terminal's default colors to those of a theme: what it does
  * not set is Ghostty's default, and libghostty-vt's palette. */
 void theme_apply(GhosttyTerminal terminal, const ThemeColors *theme);
+
+/* --- mouse.c --- */
+
+void mouse_setup(void);
+/* Reports a pointer event to the program, if it asked for mouse
+ * reports, or selects with it. Returns whether the screen changed. */
+int mouse_pointer(GhosttyTerminal terminal, Grid grid, const viewwire_v1_PointerEvent *event);
+/* Reports a wheel to the program, sends the cursor keys in the
+ * alternate screen, or scrolls the viewport. Returns whether the
+ * screen changed. */
+int mouse_wheel(GhosttyTerminal terminal, Grid grid, const viewwire_v1_WheelEvent *event);
+/* A key sent something to the shell: the selection goes, and the
+ * viewport goes back to the bottom. Returns whether the screen changed. */
+int mouse_typed(GhosttyTerminal terminal);
 
 /* --- keys.c --- */
 
