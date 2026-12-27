@@ -109,11 +109,14 @@ test_rootfs_removes_nothing_through_a_symbolic_link() {
     rm -r "$case_dir/tree/etc"
     ln -s "$case_dir/precious" "$case_dir/tree/etc"
     tar --create --file "$case_dir/image.tar" --directory "$case_dir/tree" .
+    # What the file's mode is depends on the umask; it must not change.
+    local mode
+    mode=$(stat -c %a "$case_dir/precious/hostname")
     rootfs extract "$case_dir/image.tar" "$case_dir/image"
     rootfs finish "$case_dir/image" 0
     must_equal "$(cat "$case_dir/precious/cache/file" "$case_dir/precious/hostname")" "keep
 keep"
-    must_equal "$(stat -c %a "$case_dir/precious/hostname")" 664
+    must_equal "$(stat -c %a "$case_dir/precious/hostname")" "$mode"
 }
 
 test_rootfs_links_what_two_images_share() {
