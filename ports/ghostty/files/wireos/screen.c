@@ -18,7 +18,9 @@
  *
  * Every text has a cell width, which the display places each character
  * on: box drawing and wide characters stay on the grid, whatever font
- * the display draws them from.
+ * the display draws them from. With a display that draws box drawing
+ * and Braille to a cell's edges, a cell is as tall as a row, so that
+ * lines and graphs meet across rows.
  */
 #include <math.h>
 #include <stdlib.h>
@@ -86,6 +88,7 @@ static struct {
 	float w, h;           /* the viewport */
 	Grid g;
 	int fixed;            /* whether the display places text on the grid */
+	int boxes;            /* whether it draws box drawing to the cell's edges */
 	GhosttyRenderState state;
 	GhosttyRenderStateRowIterator rows;
 	GhosttyRenderStateRowCells cells;
@@ -191,6 +194,8 @@ settext(viewwire_v1_LayerProperties *props, char *text, int bold, int italic, in
 	props->text.font.weight = bold ? 700 : 0;
 	props->text.font.italic = italic;
 	props->text.cell_width = s.g.cw;
+	if (s.boxes)
+		props->text.cell_height = s.g.ch;
 	props->text.horizontal_alignment = center ? viewwire_v1_HorizontalAlignment_HORIZONTAL_ALIGNMENT_CENTER
 	                                          : viewwire_v1_HorizontalAlignment_HORIZONTAL_ALIGNMENT_LEFT;
 }
@@ -1019,12 +1024,22 @@ screen_setup(GhosttyTerminal terminal)
 	set.children.ids = children;
 	set.children.ids_count = 2;
 	vw_set_layer(&conn, &set);
+	/* The wheel and the secondary button are the terminal's: a
+	 * program may ask for them, and the wheel scrolls the scrollback. */
+	memset(&set, 0, sizeof(set));
+	set.id = s.rootid;
+	set.has_properties = true;
+	set.properties.has_wheel_events = true;
+	set.properties.wheel_events = true;
+	set.properties.has_suppress_context_menu = true;
+	set.properties.suppress_context_menu = true;
+	vw_set_layer(&conn, &set);
 	vw_set_root(&conn, s.rootid);
 	vw_set_keyboard_focus(&conn, s.rootid);
 }
 
 void
-screen_resize(float width, float height, Grid g, int fixed)
+screen_resize(float width, float height, Grid g, int fixed, int boxes)
 {
 	viewwire_v1_SetLayer set = viewwire_v1_SetLayer_init_zero;
 	Row **shown;
@@ -1039,7 +1054,7 @@ screen_resize(float width, float height, Grid g, int fixed)
 	vw_set_layer(&conn, &set);
 
 	if (g.cols == s.g.cols && g.rows == s.g.rows && g.cw == s.g.cw && g.ch == s.g.ch &&
-	    g.size == s.g.size && fixed == s.fixed)
+	    g.size == s.g.size && fixed == s.fixed && boxes == s.boxes)
 		return;
 
 	/* Every row is laid out anew. */
@@ -1047,6 +1062,7 @@ screen_resize(float width, float height, Grid g, int fixed)
 		dropgrid();
 	s.g = g;
 	s.fixed = fixed;
+	s.boxes = boxes;
 	s.cappool = 2 * g.rows;
 	pool = realloc(s.pool, (size_t)s.cappool * sizeof(Row));
 	shown = realloc(s.shown, (size_t)g.rows * sizeof(Row *));

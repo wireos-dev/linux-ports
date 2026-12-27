@@ -58,8 +58,10 @@ Grid grid_for(float width, float height, float size, const viewwire_v1_Capabilit
 
 /* Makes the layers that are there from the start, and asks for keys. */
 void screen_setup(GhosttyTerminal terminal);
-/* Sets the viewport and the grid; every row is drawn anew if it changed. */
-void screen_resize(float width, float height, Grid grid, int fixed_pitch);
+/* Sets the viewport and the grid; every row is drawn anew if it changed.
+ * With box_drawing, the display draws box drawing and Braille to the
+ * edges of a cell as tall as a row, and text is given that height. */
+void screen_resize(float width, float height, Grid grid, int fixed_pitch, int box_drawing);
 /* Sends what changed in the terminal since the last call. */
 void screen_draw(GhosttyTerminal terminal, int update);
 /* Draws every row anew at the next screen_draw: the colors changed. */

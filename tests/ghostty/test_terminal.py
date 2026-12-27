@@ -37,8 +37,11 @@ def capabilities(pb, line_height=1.1641, zero_advance=0.6021, fixed=True):
     pixels of the screen for each logical pixel, as the web display."""
     caps = pb.Capabilities()
     caps.features.append("keys")
+    caps.features.append("pointer-buttons")
+    caps.features.append("wheel-events")
     if fixed:
         caps.features.append("fixed-pitch-text")
+        caps.features.append("box-drawing")
     caps.screen_pixels_per_logical_pixel = 2
     font = caps.fonts.add()
     font.family = "monospace"
@@ -93,6 +96,11 @@ def test_a_prompt_appears_and_the_keyboard_is_asked_for(t):
     # Fixed pitch, at the cell of the display's font.
     equal(item.cell_width, CELL[0])
     equal(row.frame[3], CELL[1])
+    # The display draws box drawing and Braille to the edges of a cell
+    # as tall as a row, so that they meet across rows.
+    equal(item.cell_height, CELL[1])
+    # The wheel and the secondary button are the terminal's.
+    equal((root.wheel_events, root.suppress_context_menu), (True, True))
     # The cursor blinks by an animation, which the display plays.
     if not cursor_layer(t).blinking:
         raise AssertionError("the cursor does not blink")
@@ -399,6 +407,8 @@ def test_without_capabilities_the_cell_is_st_s(t):
     t.wait_text("24 80")
     row = t.scene.layers[t.scene.layers[t.scene.layers[t.scene.root].children[0]].children[0]]
     equal(row.frame[3], 18.0)
+    # A display that does not say it draws box drawing gets no cell height.
+    equal(t.scene.layers[row.children[0]].cell_height, 0.0)
 
 
 def test_full_screen_programs_draw_and_restore_the_screen(t):

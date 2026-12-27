@@ -246,8 +246,9 @@ resize(void)
 	struct winsize ws = { 0 };
 	Grid g = grid_for(vw, vh, settings.font_size, hascaps ? &caps : NULL);
 	int fixed = hascaps && vw_has_feature(&caps, "fixed-pitch-text");
+	int boxes = fixed && vw_has_feature(&caps, "box-drawing");
 
-	screen_resize(vw, vh, g, fixed);
+	screen_resize(vw, vh, g, fixed, boxes);
 	if (g.cols == grid.cols && g.rows == grid.rows && g.cw == grid.cw && g.ch == grid.ch &&
 	    g.size == grid.size)
 		return;

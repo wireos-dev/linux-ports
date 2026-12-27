@@ -86,7 +86,7 @@ root        the viewport, in the background color; it has keyboard focus
   sends a frame only for the rows that moved otherwise, as st's port
   does; the layer of the row that left is given the text of the row
   that came in, so nothing is created or removed. A line that scrolls
-  in costs 151 bytes, against 146 for st; `seq 1 5000` is two
+  in costs 156 bytes, against 146 for st; `seq 1 5000` is two
   transactions of 1.8 kB in all.
 - **What a row shows is compared with what its layers show**, and only
   what differs is sent, so a row that libghostty-vt marks dirty and
@@ -109,6 +109,12 @@ root        the viewport, in the background color; it has keyboard focus
   line of 1.170 em, that is 9 by 18. A display that sends no
   capabilities gets st's cell, 0.6 by 1.2 em, after 200 ms; one that
   sends them later gets a new grid.
+- **Box drawing and Braille meet across rows.** With a display that
+  has the feature `box-drawing`, a text's cell is as tall as a row
+  (`Text.cell_height`), and the display draws box drawing, block
+  elements, and Braille as shapes that fill the cell, so the vertical
+  lines of a box and the graphs of `btop` have no gap between rows.
+  It costs 5 bytes a text.
 - **Bold, italic, faint, inverse, invisible, underline, strikethrough,
   and overline** are drawn: the first two by the font, the next three
   by the colors, and the last three as layers 1 pixel high (2 for a
@@ -121,7 +127,7 @@ root        the viewport, in the background color; it has keyboard focus
   no border. It blinks by an `Animate` of its opacity that repeats
   forever, which the display plays, and starts again when the cursor
   moves, as Ghostty's does while one types; that animation is 54 of the
-  150 bytes a typed character costs, against 96 for st, whose cursor
+  156 bytes a typed character costs, against 96 for st, whose cursor
   does not blink.
 - **Colors.** The theme is Ghostty's default at first: background
   `#282c34`, foreground `#ffffff`, and libghostty-vt's palette. A
@@ -242,20 +248,15 @@ The grid itself holds: 40 digits end at 360 logical pixels from the
 border, box corners and wide characters land on their columns, and
 backgrounds of adjacent rows meet without a seam.
 
-- **The vertical lines of a box have gaps between rows.** Box-drawing
-  characters are glyphs of the display's font, 17.55 pixels high in a
-  cell of 18, not shapes drawn to the cell's edges as Ghostty draws
-  them. Horizontal lines and corners join.
+- **With a display without the feature `box-drawing`, the vertical
+  lines of a box have gaps between rows**: box-drawing characters are
+  then glyphs of the display's font, 17.55 pixels high in a cell of 18.
+  ViewWire's web display has the feature.
 - **A character the display has no font for is a box**: with no CJK
   font installed, as in the trial, each wide character is a box in its
   two cells, and the cells after it stay in place.
 - **A hollow block cursor is a block**, and every underline style is a
   single line.
-- **Braille, which `btop` draws its graphs with**, U+2800 to U+28FF, is
-  drawn from the font the machine has for it, Noto Sans Symbols2, since
-  Noto Mono has none: each dot is in its place in the cell and the
-  characters join a run, but a graph several rows high shows a gap
-  between rows, as the lines of a box do.
 
 ## Not verified
 
