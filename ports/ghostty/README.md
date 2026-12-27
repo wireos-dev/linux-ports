@@ -91,8 +91,10 @@ root        the viewport, in the background color; it has keyboard focus
   Spaces in the default background have no layer.
 - **The cell is the display's font's**: the `monospace` metrics of the
   display's `Capabilities`, the advance of `0` and the line height, at
-  15 logical pixels, rounded to the screen's pixels. With ViewWire's
-  web display and Noto Mono that is 9 by 17.5. A display that sends no
+  15 logical pixels, the advance rounded to the screen's pixels and
+  the line height rounded up to them. With ViewWire's web display and
+  Noto Mono, whose metrics it gives as an advance of 0.600 em and a
+  line of 1.170 em, that is 9 by 18. A display that sends no
   capabilities gets st's cell, 0.6 by 1.2 em, after 200 ms; one that
   sends them later gets a new grid.
 - **Bold, italic, faint, inverse, invisible, underline, strikethrough,
@@ -157,6 +159,23 @@ Escape, Tab, and Enter are the keys for those.
 | Themes | One, built in. Ghostty's theme files are `key = value` lines that a front end could read, `palette = N=#rrggbb` among them, given to libghostty-vt as its default colors |
 | IME and composition | What `KeyEvent.text` carries is entered; there is no preedit |
 | Focus | Mode 1004 never reports: the app is not told when it loses focus |
+
+## Known visual defects
+
+Seen in headless Chromium with ViewWire's web display and Noto Mono.
+The grid itself holds: 40 digits end at 360 logical pixels from the
+border, box corners and wide characters land on their columns, and
+backgrounds of adjacent rows meet without a seam.
+
+- **The vertical lines of a box have gaps between rows.** Box-drawing
+  characters are glyphs of the display's font, 17.55 pixels high in a
+  cell of 18, not shapes drawn to the cell's edges as Ghostty draws
+  them. Horizontal lines and corners join.
+- **A character the display has no font for is a box**: with no CJK
+  font installed, as in the trial, each wide character is a box in its
+  two cells, and the cells after it stay in place.
+- **A hollow block cursor is a block**, and every underline style is a
+  single line.
 
 ## Not verified
 
