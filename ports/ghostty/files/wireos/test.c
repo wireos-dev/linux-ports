@@ -222,10 +222,31 @@ test_the_menu_and_the_shortcuts_set_the_settings(void)
 		settings_pick(&st, "font.smaller");
 	CHECK(st.font_size == FONT_MIN);
 	CHECK(settings_pick(&st, "font.default") == CHANGED_FONT && st.font_size == FONT_DEFAULT);
-	CHECK(settings_pick(&st, "theme.dracula") == CHANGED_THEME && !strcmp(themes[st.theme].name, "Dracula"));
+	/* The themes of the directory the tests made: Ghostty's default,
+	 * then Alpha, beta, Dracula, Nord, Zeta, by index or a step. */
+	CHECK(settings_pick(&st, "theme.3") == CHANGED_THEME && st.theme == 3);
+	CHECK(st.colors.background == 0x282a36 && (st.colors.has & THEME_BACKGROUND));
+	CHECK(settings_pick(&st, "theme.3") == CHANGED_NOTHING);
+	CHECK(settings_pick(&st, "theme.next") == CHANGED_THEME && st.theme == 4);
+	CHECK(settings_pick(&st, "theme.next") == CHANGED_THEME && st.theme == 5);
+	CHECK(settings_pick(&st, "theme.next") == CHANGED_THEME && st.theme == 0);
+	CHECK(st.colors.has == 0);
+	CHECK(settings_pick(&st, "theme.previous") == CHANGED_THEME && st.theme == 5);
+	/* By letter: a and b are groups of their own, as is the default. */
+	CHECK(settings_pick(&st, "theme.next-letter") == CHANGED_THEME && st.theme == 0);
+	CHECK(settings_pick(&st, "theme.next-letter") == CHANGED_THEME && st.theme == 1);
+	CHECK(settings_pick(&st, "theme.next-letter") == CHANGED_THEME && st.theme == 2);
+	CHECK(settings_pick(&st, "theme.previous-letter") == CHANGED_THEME && st.theme == 1);
+	CHECK(settings_pick(&st, "theme.previous-letter") == CHANGED_THEME && st.theme == 0);
+	CHECK(settings_pick(&st, "theme.previous-letter") == CHANGED_THEME && st.theme == 5);
+	/* Ids that name no theme. */
+	CHECK(settings_pick(&st, "theme.6") == CHANGED_NOTHING && st.theme == 5);
+	CHECK(settings_pick(&st, "theme.03") == CHANGED_NOTHING);
+	CHECK(settings_pick(&st, "theme.-1") == CHANGED_NOTHING);
+	CHECK(settings_pick(&st, "theme.") == CHANGED_NOTHING);
+	CHECK(settings_pick(&st, "theme.99999999999") == CHANGED_NOTHING);
 	CHECK(settings_pick(&st, "theme.dracula") == CHANGED_NOTHING);
-	CHECK(settings_pick(&st, "theme.unknown") == CHANGED_NOTHING && st.theme == 1);
-	CHECK(settings_pick(&st, "") == CHANGED_NOTHING);
+	CHECK(settings_pick(&st, "") == CHANGED_NOTHING && st.theme == 5);
 
 	/* Ctrl with =, +, -, and 0, as Ghostty has them. */
 	st = settings_default();
@@ -275,7 +296,7 @@ test_the_menu_is_sent_as_the_settings_are(void)
 
 	CHECK(socketpair(AF_UNIX, SOCK_STREAM, 0, pair) == 0);
 	CHECK(ws_open(&ch, pair[0]) == 0);
-	settings_pick(&st, "theme.nord");
+	settings_pick(&st, "theme.4");
 	CHECK(settings_menu(&ch, &st) == 0);
 	CHECK(read(pair[1], prefix, 4) == 4);
 	len = (size_t)prefix[0] | (size_t)prefix[1] << 8;
@@ -286,9 +307,18 @@ test_the_menu_is_sent_as_the_settings_are(void)
 	/* At the default size, Default cannot be picked. */
 	CHECK(strstr(buf, "{\"id\":\"font.default\",\"label\":\"Default\",\"checked\":false,\"enabled\":false}") !=
 	      NULL);
-	CHECK(strstr(buf, "{\"label\":\"Theme\",\"radio\":true,") != NULL);
-	CHECK(strstr(buf, "{\"id\":\"theme.nord\",\"label\":\"Nord\",\"checked\":true,") != NULL);
-	CHECK(strstr(buf, "{\"id\":\"theme.ghostty\",\"label\":\"Ghostty\",\"checked\":false,") != NULL);
+	/* The theme's name in the heading, the popular ones the directory
+	 * has, and the steps, each naming the theme it goes to. */
+	CHECK(strstr(buf, "{\"label\":\"Theme: Nord\",\"radio\":true,") != NULL);
+	CHECK(strstr(buf, "{\"id\":\"theme.4\",\"label\":\"Nord\",\"checked\":true,") != NULL);
+	CHECK(strstr(buf, "{\"id\":\"theme.0\",\"label\":\"Ghostty\",\"checked\":false,") != NULL);
+	CHECK(strstr(buf, "{\"id\":\"theme.3\",\"label\":\"Dracula\",\"checked\":false,") != NULL);
+	CHECK(strstr(buf, "Solarized") == NULL);
+	CHECK(strstr(buf, "{\"label\":\"All Themes: 5 of 6\",\"radio\":false,") != NULL);
+	CHECK(strstr(buf, "{\"id\":\"theme.next\",\"label\":\"Next: Zeta\",") != NULL);
+	CHECK(strstr(buf, "{\"id\":\"theme.previous\",\"label\":\"Previous: Dracula\",") != NULL);
+	CHECK(strstr(buf, "{\"id\":\"theme.next-letter\",\"label\":\"Next Letter: Zeta\",") != NULL);
+	CHECK(strstr(buf, "{\"id\":\"theme.previous-letter\",\"label\":\"Previous Letter: Dracula\",") != NULL);
 	close(pair[0]);
 	close(pair[1]);
 	ws_free(&ch);
@@ -529,24 +559,35 @@ test_theme_files_are_listed_and_read(void)
 	CHECK(theme_read(themes_dir, "Missing", &c) == -1);
 }
 
-/* A theme sets the terminal's default colors and its palette's first
- * 16, and leaves the 240 after them as libghostty-vt has them. */
+/* A theme sets the terminal's default colors and the colors of the
+ * palette it names, and leaves the rest as libghostty-vt has them. */
 static void
 test_a_theme_sets_the_default_colors(void)
 {
 	GhosttyColorRgb c, builtin[256], palette[256];
+	ThemeColors none, theme;
 
-	theme_apply(term, &themes[0]);
+	memset(&none, 0, sizeof(none));
+	theme_apply(term, &none);
 	CHECK(ghostty_terminal_get(term, GHOSTTY_TERMINAL_DATA_COLOR_PALETTE_DEFAULT, builtin) == GHOSTTY_SUCCESS);
 	CHECK(ghostty_terminal_get(term, GHOSTTY_TERMINAL_DATA_COLOR_BACKGROUND_DEFAULT, &c) == GHOSTTY_SUCCESS);
 	CHECK(c.r == 0x28 && c.g == 0x2c && c.b == 0x34);
-	theme_apply(term, &themes[1]);
+	CHECK(theme_read(themes_dir, "Dracula", &theme) == 0);
+	theme_apply(term, &theme);
 	CHECK(ghostty_terminal_get(term, GHOSTTY_TERMINAL_DATA_COLOR_BACKGROUND_DEFAULT, &c) == GHOSTTY_SUCCESS);
 	CHECK(c.r == 0x28 && c.g == 0x2a && c.b == 0x36);
 	CHECK(ghostty_terminal_get(term, GHOSTTY_TERMINAL_DATA_COLOR_PALETTE_DEFAULT, palette) == GHOSTTY_SUCCESS);
 	CHECK(palette[1].r == 0xff && palette[1].g == 0x55 && palette[1].b == 0x55);
+	CHECK(!memcmp(&palette[2], &builtin[2], sizeof(GhosttyColorRgb)));
 	CHECK(!memcmp(palette + 16, builtin + 16, 240 * sizeof(GhosttyColorRgb)));
-	theme_apply(term, &themes[0]);
+	/* A theme that sets only the foreground has Ghostty's background. */
+	CHECK(theme_read(themes_dir, "Alpha", &theme) == 0);
+	theme_apply(term, &theme);
+	CHECK(ghostty_terminal_get(term, GHOSTTY_TERMINAL_DATA_COLOR_BACKGROUND_DEFAULT, &c) == GHOSTTY_SUCCESS);
+	CHECK(c.r == 0x28 && c.g == 0x2c && c.b == 0x34);
+	CHECK(ghostty_terminal_get(term, GHOSTTY_TERMINAL_DATA_COLOR_FOREGROUND_DEFAULT, &c) == GHOSTTY_SUCCESS);
+	CHECK(c.r == 0xaa && c.g == 0xbb && c.b == 0xcc);
+	theme_apply(term, &none);
 	CHECK(ghostty_terminal_get(term, GHOSTTY_TERMINAL_DATA_COLOR_PALETTE_DEFAULT, palette) == GHOSTTY_SUCCESS);
 	CHECK(!memcmp(palette, builtin, sizeof(palette)));
 }
@@ -565,10 +606,11 @@ main(void)
 	test_theme_parsing_is_bounded();
 	test_theme_names_must_be_labels();
 	test_theme_files_are_listed_and_read();
-	remove_themes();
+	settings_themes(themes_dir);
 	test_the_menu_and_the_shortcuts_set_the_settings();
 	test_the_menu_is_sent_as_the_settings_are();
 	test_a_theme_sets_the_default_colors();
+	remove_themes();
 	ghostty_terminal_free(term);
 	if (failures) {
 		fprintf(stderr, "%d check(s) failed\n", failures);

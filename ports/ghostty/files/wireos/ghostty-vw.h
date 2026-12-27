@@ -79,6 +79,10 @@ void screen_recolor(void);
 #define THEME_FILE_MAX 16384
 #define THEME_LINE_MAX 256
 
+/* Ghostty's default colors, those of a theme that sets none. */
+#define THEME_DEFAULT_BACKGROUND 0x282c34u
+#define THEME_DEFAULT_FOREGROUND 0xffffffu
+
 /* The colors a theme file sets; has and palette_set say which. */
 enum {
 	THEME_BACKGROUND = 1, THEME_FOREGROUND = 2, THEME_CURSOR = 4, THEME_CURSOR_TEXT = 8,
@@ -124,25 +128,18 @@ int themes_find(const ThemeList *list, const char *name);
 #define FONT_MAX 32.0f
 
 typedef struct {
-	const char *id, *name;
-	uint32_t background, foreground, cursor;
-	/* The 16 colors of the ANSI palette, or NULL for libghostty-vt's
-	 * own; the 240 after them are always its own. */
-	const uint32_t *ansi;
-} Theme;
-
-/* The themes, the first Ghostty's default. */
-extern const Theme themes[];
-extern const int nthemes;
-
-typedef struct {
 	float font_size;
+	/* 0 for Ghostty's default colors, which are no file, else 1 and
+	 * the index of a theme file in the list. */
 	int theme;
+	ThemeColors colors;
 } Settings;
 
 /* What changed when a setting is picked. */
 enum { CHANGED_NOTHING = 0, CHANGED_FONT = 1, CHANGED_THEME = 2 };
 
+/* Lists the themes of dir, which settings_pick and settings_menu use. */
+void settings_themes(const char *dir);
 /* The settings at first. */
 Settings settings_default(void);
 /* Picks the menu item id, returning what changed. */
@@ -155,8 +152,9 @@ int settings_pick(Settings *settings, const char *id);
 int settings_shortcut(Settings *settings, const viewwire_v1_KeyEvent *event, int *changed);
 /* Sends the menu of the settings as they are. */
 int settings_menu(ws_channel *ch, const Settings *settings);
-/* Sets the terminal's default colors to those of a theme. */
-void theme_apply(GhosttyTerminal terminal, const Theme *theme);
+/* Sets the terminal's default colors to those of a theme: what it does
+ * not set is Ghostty's default, and libghostty-vt's palette. */
+void theme_apply(GhosttyTerminal terminal, const ThemeColors *theme);
 
 /* --- keys.c --- */
 

@@ -23,10 +23,12 @@ The port has no patch: Ghostty's source is built as it is, at the tag
 | `files/wireos/main.c` | The program: the PTY and the shell, the loop, the display's events, and what libghostty-vt asks of a front end (writing to the PTY, the size, `XTVERSION`, synchronized output) |
 | `files/wireos/screen.c` | The render state as layers |
 | `files/wireos/keys.c` | The display's `KeyEvent`, a W3C `code` and `key`, as libghostty-vt's key event, encoded by its key encoder |
-| `files/wireos/test.c` | The tests of the keys and the grid, run by `make check` in the recipe |
+| `files/wireos/settings.c` | The font size and the theme, and the menu that sets them |
+| `files/wireos/theme.c` | Ghostty's theme files: listed, read, and parsed, all bounded |
+| `files/wireos/test.c` | The tests of the keys, the grid, the settings, and the parser of theme files, run by `make check` in the recipe, under AddressSanitizer and UBSan too |
 | `files/wireos/Makefile` | Compiles the front end against libghostty-vt and [the ViewWire protocol in C](../../lib/viewwire-c/README.md), C99 with every warning an error |
-| `Containerfile` | The build image: the base, a C compiler, make, nanopb, and Zig 0.17.1 and the Zig packages libghostty-vt needs, downloaded and verified by SHA-256. The runtime image: the base, `less`, `vim-tiny`, `procps`, and `htop`, and bash as the shell of the user `app` |
-| `scripts/build.sh` | Compiles libghostty-vt with Zig, offline; builds the protocol library and runs its tests; compiles the front end, hardened as Debian compiles, and runs its tests; compiles both again with AddressSanitizer and UBSan for the image tests; installs `/usr/bin/ghostty-vw` |
+| `Containerfile` | The build image: the base, a C compiler, make, nanopb, Zig 0.17.1 and the Zig packages libghostty-vt needs, and Ghostty's themes, downloaded and verified by SHA-256. The runtime image: the base, `less`, `vim-tiny`, `procps`, and `htop`, and bash as the shell of the user `app` |
+| `scripts/build.sh` | Compiles libghostty-vt with Zig, offline; builds the protocol library and runs its tests; compiles the front end, hardened as Debian compiles, and runs its tests; compiles both again with AddressSanitizer and UBSan for the image tests; installs `/usr/bin/ghostty-vw` and the themes |
 
 The upstream is `https://github.com/ghostty-org/ghostty.git`, under the
 MIT license. The files of `files/` are under the MIT license too.
@@ -42,6 +44,8 @@ that has the network:
 |---|---|---|
 | Zig 0.17.1, for amd64 or arm64 | `https://ziglang.org/download/0.17.1/` | Its SHA-256 in the `Containerfile`, taken from ziglang.org's `index.json`, and the same as in Ghostty's `flatpak/dependencies.yml`. The minisign signature was verified with Zig's key when the hash was written down |
 | The packages of libghostty-vt 1.1.0: `aro`, `highway`, `translate_c`, `uucode`, `wuffs` | `libghostty-vt-1.1.0-deps.tar.gz` of Ghostty's release | Its SHA-256 in the `Containerfile`, the one in the release's `SHA256SUMS`, whose minisign signature, and the tarball's, were verified with Ghostty's key when it was written down |
+| Ghostty's themes: 1,243 files of [iTerm2-Color-Schemes](https://github.com/mbadolato/iTerm2-Color-Schemes), its release `release-20261204-190047-9ad0646`, in Ghostty's format | `https://deps.files.ghostty.org/ghostty-themes-release-20261204-190047-9ad0646.tgz`, Ghostty's copy of the release's `ghostty-themes.tgz`, which Ghostty's build fetches as the dependency `iterm2_themes` of `build.zig.zon` at `vt-1.1.0` | Its SHA-256 in the `Containerfile`, the one in Ghostty's `flatpak/zig-packages.json` at that tag. Nothing signs it |
+| The license of the themes, MIT, which the archive does not carry | `LICENSE` of iTerm2-Color-Schemes at that tag, from `raw.githubusercontent.com` | Its SHA-256 in the `Containerfile`, taken when it was read |
 
 The recipe then runs under `--network=none` as every recipe does: `zig
 build --system /opt/libghostty-vt-deps` takes the packages from the
@@ -56,8 +60,9 @@ asks.
 A build from nothing takes about six minutes on a machine of 4 cores:
 a minute for the build image, five for libghostty-vt, and seconds for
 the front end. Building again after a change to `files/` takes seconds,
-since Zig's cache is in the build directory. The runtime image is 91 MB
-on disk, as st's, most of it the base; `ghostty-vw` is 2.8 MB stripped.
+since Zig's cache is in the build directory. The runtime image is 96 MB
+on disk, 83 MB of it the base; `ghostty-vw` is 2.8 MB stripped. The
+themes are 5 MB of it: 577 KB of text, in 1,243 files of a block each.
 
 ## The screen as layers
 
@@ -174,11 +179,35 @@ still work.
   Ghostty, and are not sent to the shell; so Ctrl+- does not send
   `^_` either. ViewWire's web display keeps the browser from zooming
   on them while an app has the keyboard focus.
-- **Theme**: Ghostty's default, Dracula, Nord, Solarized Dark, and
-  Solarized Light, one at a time. A theme sets the terminal's default
-  background, foreground, cursor, and the first 16 colors of the
-  palette, and keeps the 240 after them; what a program set with OSC 4,
-  10, 11, or 12 stays. The layers get their new colors and no text.
+- **Theme**: Ghostty's themes, the 1,243 files of
+  iTerm2-Color-Schemes that Ghostty ships, in
+  `/usr/share/ghostty/themes`, and Ghostty's default colors, which are
+  no file. A menu holds at most 64 items, so it does not list them:
+  - **Theme:** *name*, a radio group whose heading is the theme in use:
+    Ghostty's default, Dracula, Nord, Solarized Dark, Solarized Light,
+    Catppuccin Mocha, Catppuccin Latte, Gruvbox Dark, Tokyo Night, and
+    Rosé Pine, those of them the image has.
+  - **All Themes:** *n* **of 1244**: Next, Previous, Next Letter, and
+    Previous Letter, which step through every theme from A to Z,
+    whatever the case, and wrap around. Each item names the theme it
+    goes to, as "Next: Dracula+".
+
+  That is 17 items, in rows that fit a screen without scrolling. A
+  theme sets the terminal's default background, foreground, cursor, the
+  colors of the palette the file names, and the color of the character
+  under a block cursor (`cursor-text`); the rest of the palette is
+  libghostty-vt's, and a color the file does not set is Ghostty's
+  default. What a program set with OSC 4, 10, 11, or 12 stays. The
+  layers get their new colors and no text. Selection colors are read
+  and not used: there is no selection.
+
+  A theme file is read when it is picked. It is `key = value` lines;
+  unknown keys, colors that are not `#rrggbb` or `#rgb`, and lines over
+  256 bytes are passed over. A file over 16 KiB, a link, or anything
+  but a regular file is not read; a name is listed only if it is valid
+  UTF-8 of at most 46 bytes with no control or bidirectional
+  formatting character, so that it can be a label; at most 4,096 are
+  listed.
 
 Nothing is kept: the home is a tmpfs, so the next Terminal starts at
 15 with Ghostty's theme (WireOS's open question 9).
@@ -192,7 +221,7 @@ Nothing is kept: the home is a tmpfs, so the next Terminal starts at
 | Title and bell | The protocol has neither: OSC 0 and 2 and `BEL` do nothing |
 | Images | The Kitty graphics protocol, which libghostty-vt decodes, is not drawn |
 | Fonts | One family, `monospace`, the display's; no ligatures |
-| Themes | Five, built in. Ghostty's theme files are `key = value` lines that a front end could read, `palette = N=#rrggbb` among them, given to libghostty-vt as its default colors |
+| Themes | No theme of the user's own: only the files of the image. Ghostty's `theme = light:X,dark:Y`, which follows the system's appearance, has nothing to follow |
 | Settings that last | The menu's font size and theme are lost when the Terminal closes |
 | IME and composition | What `KeyEvent.text` carries is entered; there is no preedit |
 | Focus | Mode 1004 never reports: the app is not told when it loses focus |

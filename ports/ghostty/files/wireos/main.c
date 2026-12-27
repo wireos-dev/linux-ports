@@ -318,7 +318,7 @@ changed(int what)
 	if (what & CHANGED_THEME) {
 		/* Colors only: every row is compared, and what is sent is
 		 * the colors that changed, not the text. */
-		theme_apply(term, &themes[settings.theme]);
+		theme_apply(term, &settings.colors);
 		screen_recolor();
 	}
 	if (what && hassys)
@@ -432,7 +432,7 @@ setup(void)
 	ghostty_terminal_set(term, GHOSTTY_TERMINAL_OPT_SIZE, (const void *)on_size);
 	ghostty_terminal_set(term, GHOSTTY_TERMINAL_OPT_XTVERSION, (const void *)on_xtversion);
 	ghostty_terminal_set(term, GHOSTTY_TERMINAL_OPT_RENDER_HOLD, (const void *)on_render_hold);
-	theme_apply(term, &themes[settings.theme]);
+	theme_apply(term, &settings.colors);
 	/* The cursor blinks until a program says otherwise, as Ghostty's
 	 * does when cursor-style-blink is not set. */
 	blinking.mode = GHOSTTY_MODE_CURSOR_BLINKING;
@@ -587,6 +587,7 @@ main(int argc, char *argv[])
 	/* Descriptor 3 is the system channel when WireOS gave the app a
 	 * permission; otherwise it is closed, or something else of the
 	 * program that started this one, and is left alone. */
+	settings_themes(THEME_DIR);
 	settings = settings_default();
 	hassys = ws_open(&sys, WS_DESCRIPTOR) == 0;
 	run();

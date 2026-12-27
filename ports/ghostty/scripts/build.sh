@@ -19,7 +19,8 @@
 # The front end is compiled a second time with AddressSanitizer and
 # UBSan, into asan/ of the build directory; nothing of that is
 # installed. What is put in OUT is added to the runtime image: the
-# terminal, /usr/bin/ghostty-vw.
+# terminal, /usr/bin/ghostty-vw, and Ghostty's themes, which the build
+# image downloaded, in /usr/share/ghostty/themes, with their license.
 set -eu
 
 if [ $# != 2 ]; then
@@ -87,3 +88,8 @@ compile asan "-O1 -g $sanitize" "$sanitize -static-libasan -static-libubsan"
 mkdir -p "$out/usr/bin"
 cp release/wireos/ghostty-vw "$out/usr/bin/ghostty-vw"
 strip "$out/usr/bin/ghostty-vw"
+rm -rf "$out/usr/share/ghostty" "$out/usr/share/doc/ghostty-themes"
+mkdir -p "$out/usr/share/ghostty" "$out/usr/share/doc/ghostty-themes"
+cp -R /opt/ghostty-themes/themes "$out/usr/share/ghostty/themes"
+cp /opt/ghostty-themes/LICENSE "$out/usr/share/doc/ghostty-themes/LICENSE"
+chmod -R u=rwX,go=rX "$out/usr/share/ghostty" "$out/usr/share/doc/ghostty-themes"

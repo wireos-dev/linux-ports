@@ -28,6 +28,14 @@ images_ghostty_is_compiled_exported_and_run_as_a_terminal() {
     must_contain "xterm-256color" "$(run_in "$image" /usr/bin/infocmp xterm-256color)"
     must_contain 'program = "/usr/bin/ghostty-vw"' "$(cat "$image/manifest.toml")"
     must_contain "htop" "$(cat "$image/packages")"
+    # Ghostty's themes, as regular files that the user can read, with
+    # the license of their collection.
+    local themes=$image/rootfs/usr/share/ghostty/themes
+    [ "$(find "$themes" -type f | wc -l)" -gt 1000 ] || fail "Ghostty's themes are not in the image"
+    must_equal "$(find "$themes" -mindepth 1 ! -type f)" ""
+    must_contain "background = #282a36" "$(cat "$themes/Dracula")"
+    must_contain "MIT License" "$(cat "$image/rootfs/usr/share/doc/ghostty-themes/LICENSE")"
+    [ ! -e "$image/rootfs/opt/ghostty-themes" ] || fail "the build image's copy of the themes is in the runtime image"
     ! grep -q -E '^(gcc|make|nanopb|curl|xz-utils)(:[a-z0-9]+)?	' "$image/packages" ||
         fail "what the terminal is built with is in the runtime image"
 

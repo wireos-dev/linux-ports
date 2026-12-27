@@ -98,6 +98,8 @@ static struct {
 	int scrolled;         /* rows that the content is moved up by */
 	uint32_t rootbg, sentrootbg;
 	Cursor cursor, sentcursor;
+	int cursor_text_set;  /* the theme's color of the text under a block cursor */
+	uint32_t cursor_text;
 	int redraw;           /* every row is to be compared */
 } s;
 
@@ -232,11 +234,13 @@ rgbof(uint32_t c)
 }
 
 void
-theme_apply(GhosttyTerminal terminal, const Theme *theme)
+theme_apply(GhosttyTerminal terminal, const ThemeColors *theme)
 {
 	static GhosttyColorRgb builtin[256];
 	static int known;
-	GhosttyColorRgb bg = rgbof(theme->background), fg = rgbof(theme->foreground);
+	uint32_t background = theme->has & THEME_BACKGROUND ? theme->background : THEME_DEFAULT_BACKGROUND;
+	uint32_t foreground = theme->has & THEME_FOREGROUND ? theme->foreground : THEME_DEFAULT_FOREGROUND;
+	GhosttyColorRgb bg = rgbof(background), fg = rgbof(foreground);
 	GhosttyColorRgb cursor = rgbof(theme->cursor), palette[256];
 	int i;
 
@@ -253,11 +257,17 @@ theme_apply(GhosttyTerminal terminal, const Theme *theme)
 	/* A cursor of the foreground's color follows the foreground, as a
 	 * program sets it with OSC 10. */
 	ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_COLOR_CURSOR,
-	                     theme->cursor == theme->foreground ? NULL : &cursor);
+	                     !(theme->has & THEME_CURSOR) || theme->cursor == foreground ? NULL : &cursor);
 	memcpy(palette, builtin, sizeof(palette));
-	for (i = 0; theme->ansi && i < 16; i++)
-		palette[i] = rgbof(theme->ansi[i]);
+	for (i = 0; i < 256; i++) {
+		if (theme->palette_set[i])
+			palette[i] = rgbof(theme->palette[i]);
+	}
 	ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_COLOR_PALETTE, palette);
+	/* libghostty-vt has no color for the text under a block cursor: it
+	 * is the background's, unless the theme names one. */
+	s.cursor_text_set = (theme->has & THEME_CURSOR_TEXT) != 0;
+	s.cursor_text = theme->cursor_text;
 }
 
 void
@@ -867,7 +877,7 @@ cursorof(const GhosttyRenderStateCursor *rc, const Look *under)
 			c->bold = under->bold;
 			c->italic = under->italic;
 		}
-		c->fg = rgb(s.colors.background);
+		c->fg = s.cursor_text_set ? s.cursor_text : rgb(s.colors.background);
 		break;
 	}
 }
@@ -998,7 +1008,7 @@ screen_setup(GhosttyTerminal terminal)
 	vw_set_layer(&conn, &set);
 
 	memset(&set, 0, sizeof(set));
-	s.sentrootbg = s.rootbg = themes[0].background;
+	s.sentrootbg = s.rootbg = THEME_DEFAULT_BACKGROUND;
 	children[0] = s.contentid;
 	children[1] = s.cursorid;
 	set.id = s.rootid;

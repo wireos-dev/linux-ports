@@ -497,6 +497,26 @@ def pick(t, item):
     t.system_send({"jsonrpc": "2.0", "method": "menu.picked", "params": {"id": item}})
 
 
+# The theme files of the image, which main() lists, in the order the
+# terminal steps through them: A to Z, whatever the case, after
+# Ghostty's default colors, which are theme.0.
+THEMES = []
+POPULAR = ["Ghostty", "Dracula", "Nord", "Solarized Dark", "Solarized Light", "Catppuccin Mocha",
+           "Catppuccin Latte", "Gruvbox Dark", "Tokyo Night", "Rosé Pine"]
+
+
+def theme_id(name):
+    return f"theme.{THEMES.index(name) + 1}"
+
+
+def group(menu, prefix):
+    """The label and the items of the menu's group whose label starts so."""
+    found = [label for label in menu if label.startswith(prefix)]
+    if len(found) != 1:
+        raise AssertionError(f"no one group starts with {prefix!r}: {list(menu)}")
+    return found[0], menu[found[0]]
+
+
 def font_of(t):
     """The font size of the text drawn, and the cell it is drawn in."""
     sizes = {run.font_size for run in t.runs() if run.text}
@@ -507,7 +527,7 @@ def font_of(t):
 
 def test_the_menu_sets_the_font_size_and_resizes_the_terminal_system(t):
     menu = menu_of(t)
-    equal(list(menu), ["Font Size: 15", "Theme"])
+    equal(list(menu), ["Font Size: 15", "Theme: Ghostty", f"All Themes: 1 of {len(THEMES) + 1}"])
     equal(menu["Font Size: 15"], [
         ("font.larger", "Larger", False, True),
         ("font.smaller", "Smaller", False, True),
@@ -547,36 +567,79 @@ def test_the_menu_sets_the_font_size_and_resizes_the_terminal_system(t):
 
 
 def test_a_theme_changes_the_colors_and_no_text_system(t):
+    # Ghostty's theme files are in the image, hundreds of them.
+    if len(THEMES) < 400:
+        raise AssertionError(f"{len(THEMES)} theme files in the image")
     menu = menu_of(t)
-    equal([item[1] for item in menu["Theme"]],
-          ["Ghostty", "Dracula", "Nord", "Solarized Dark", "Solarized Light"])
-    equal([item[2] for item in menu["Theme"]], [True, False, False, False, False])
+    heading, popular = group(menu, "Theme: ")
+    equal(heading, "Theme: Ghostty")
+    equal([item[1] for item in popular], POPULAR)
+    equal([item[2] for item in popular], [True] + [False] * (len(POPULAR) - 1))
+    # The popular themes are files, picked by their place in the list.
+    equal(popular[1][0], theme_id("Dracula"))
+    equal(popular[4][0], theme_id("iTerm2 Solarized Light"))
     t.wait_text(PROMPT)
     t.line(r"printf '\033[31mred\033[0m plain\n'")
     t.wait_text("red plain")
     t.settle()
     texts = len(t.scene.texts_set)
-    pick(t, "theme.dracula")
+    pick(t, theme_id("Dracula"))
     menu = menu_of(t)
-    equal([item[2] for item in menu["Theme"]], [False, True, False, False, False])
+    heading, popular = group(menu, "Theme: ")
+    equal(heading, "Theme: Dracula")
+    equal([item[2] for item in popular][:3], [False, True, False])
     t.settle(0.3)
     equal(display.rgb(t.scene.layers[t.scene.root].background), "282a36")
     equal(run_at(t, "red").fg, "ff5555")
     equal(run_at(t, "plain").fg, "f8f8f2")
     # The colors changed, and no layer was sent its text again.
     equal(t.scene.texts_set[texts:], [])
-    # A light theme; the same theme again changes nothing.
-    pick(t, "theme.solarized-light")
-    menu_of(t)
+    # A light theme, whose cursor-text colors the character under the
+    # block cursor; the same theme again changes nothing.
+    t.type("x")
+    t.key("ArrowLeft", code="ArrowLeft")
+    t.settle(0.3)
+    texts = len(t.scene.texts_set)
+    pick(t, theme_id("iTerm2 Solarized Light"))
+    menu = menu_of(t)
     t.settle(0.3)
     equal(display.rgb(t.scene.layers[t.scene.root].background), "fdf6e3")
     equal(run_at(t, "plain").fg, "657b83")
-    equal(t.scene.texts_set[texts:], [])
+    equal((cursor_layer(t).text, display.rgb(cursor_layer(t).text_color)), ("x", "eee8d5"))
+    equal([text for text in t.scene.texts_set[texts:] if text != "x"], [])
     before = len(t.sizes)
-    pick(t, "theme.solarized-light")
+    pick(t, theme_id("iTerm2 Solarized Light"))
     t.settle(0.3)
     equal(len(t.sizes), before)
-    # A program's color still wins over the theme's, as with OSC 4.
+    t.key("End", code="End")
+    t.key("Backspace", code="Backspace")
+    # Every theme, a step at a time: each step says where it goes, and
+    # the heading says where the terminal is.
+    place = THEMES.index("iTerm2 Solarized Light") + 2
+    heading, steps = group(menu, "All Themes: ")
+    equal(heading, f"All Themes: {place} of {len(THEMES) + 1}")
+    equal([item[0] for item in steps],
+          ["theme.next", "theme.previous", "theme.next-letter", "theme.previous-letter"])
+    equal(steps[0][1], f"Next: {THEMES[place - 1]}")
+    equal(steps[1][1], f"Previous: {THEMES[place - 3]}")
+    pick(t, "theme.next")
+    menu = menu_of(t)
+    equal(group(menu, "Theme: ")[0], f"Theme: {THEMES[place - 1]}")
+    equal(group(menu, "All Themes: ")[0], f"All Themes: {place + 1} of {len(THEMES) + 1}")
+    pick(t, "theme.previous")
+    equal(group(menu_of(t), "Theme: ")[0], "Theme: iTerm2 Solarized Light")
+    pick(t, "theme.next-letter")
+    name = group(menu_of(t), "Theme: ")[0][len("Theme: "):]
+    equal((name[0].lower(), THEMES[THEMES.index(name) - 1][0].lower()), ("j", "i"))
+    pick(t, "theme.previous-letter")
+    name = group(menu_of(t), "Theme: ")[0][len("Theme: "):]
+    equal((name[0].lower(), THEMES[THEMES.index(name) - 1][0].lower()), ("i", "h"))
+    # Back to Ghostty's own colors, and a program's color still wins
+    # over the theme's, as with OSC 4.
+    pick(t, "theme.0")
+    menu_of(t)
+    t.settle(0.3)
+    equal(display.rgb(t.scene.layers[t.scene.root].background), BACKGROUND)
     t.line(r"printf '\033]4;1;#102030\007'")
     t.settle(0.3)
     equal(run_at(t, "red").fg, "102030")
@@ -719,6 +782,9 @@ def main():
     if arguments.record:
         os.makedirs(arguments.record, exist_ok=True)
     protocol = display.load_protocol(arguments.proto, os.path.join(arguments.scratch, "protocol"))
+    themes = os.path.join(arguments.image, "rootfs", "usr", "share", "ghostty", "themes")
+    if os.path.isdir(themes):
+        THEMES.extend(sorted(os.listdir(themes), key=lambda name: (name.encode().lower(), name.encode())))
 
     failed = 0
     tests = [(name, test) for name, test in globals().items() if name.startswith("test_") and arguments.pattern in name]

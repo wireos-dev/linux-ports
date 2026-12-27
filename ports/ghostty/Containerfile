@@ -22,9 +22,22 @@ ARG BASE
 #   The hash is the one of the release's SHA256SUMS, whose minisign
 #   signature, and the archive's, were checked against Ghostty's key.
 #
-# The source itself is fetched by scripts/port.sh, at the commit of
-# port.toml, and compiled by the recipe with no network. Nothing of
-# this image is in the one the terminal runs in.
+# And Ghostty's themes, which the recipe adds to the runtime image:
+#
+#   The themes of iTerm2-Color-Schemes in Ghostty's format, one file
+#   for each, as Ghostty fetches them at vt-1.1.0 (the dependency
+#   iterm2_themes of its build.zig.zon, installed by -Demit-themes):
+#   Ghostty's copy of the archive of that repository's release
+#   release-20261204-190047-9ad0646, at the hash that Ghostty's
+#   flatpak/zig-packages.json gives. Beside it, that repository's
+#   LICENSE, MIT, at the same tag, which the archive does not have.
+#
+# Each download is one file, verified before it is unpacked, and
+# nothing of Ghostty runs while the network is on, as docs/images.md
+# asks. The source itself is fetched by scripts/port.sh, at the commit
+# of port.toml, and compiled by the recipe with no network. Nothing of
+# this image is in the one the terminal runs in but what the recipe
+# installs.
 FROM ${BASE} AS build
 ARG ZIG_VERSION=0.17.1
 ARG ZIG_SHA256_AMD64=3581863e3cbcfd0fce0efc682ce7e9e93da96668a977791d356a26d2a7e9b17a
@@ -56,6 +69,26 @@ RUN set -eu; \
     tar --extract --file deps.tar.gz --directory /opt/libghostty-vt-deps --strip-components=1 --no-same-owner; \
     rm deps.tar.gz; \
     /opt/zig/zig version
+ARG THEMES_RELEASE=release-20261204-190047-9ad0646
+ARG THEMES_SHA256=db51c8d59415c0f132eb8681c94714d56ae1aef09b88c0163f0ab05f04257b90
+ARG THEMES_LICENSE_SHA256=2373168614b527494dff99eb393024608216db79f687d58bad420f6c1e0ad192
+RUN set -eu; \
+    cd /tmp; \
+    curl --fail --silent --show-error --location --retry 5 --proto '=https' \
+        --output themes.tgz \
+        "https://deps.files.ghostty.org/ghostty-themes-$THEMES_RELEASE.tgz"; \
+    echo "$THEMES_SHA256  themes.tgz" | sha256sum --check --quiet; \
+    curl --fail --silent --show-error --location --retry 5 --proto '=https' \
+        --output LICENSE \
+        "https://raw.githubusercontent.com/mbadolato/iTerm2-Color-Schemes/$THEMES_RELEASE/LICENSE"; \
+    echo "$THEMES_LICENSE_SHA256  LICENSE" | sha256sum --check --quiet; \
+    mkdir -p /opt/ghostty-themes/themes; \
+    tar --extract --gzip --file themes.tgz --directory /opt/ghostty-themes/themes \
+        --strip-components=1 --no-same-owner --no-same-permissions; \
+    mv LICENSE /opt/ghostty-themes/LICENSE; \
+    rm themes.tgz; \
+    test -z "$(find /opt/ghostty-themes/themes -mindepth 1 ! -type f)"; \
+    test "$(find /opt/ghostty-themes/themes -type f | wc -l)" -gt 1000
 ENV PATH=/opt/zig:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
 # What the terminal runs in: the same as st's, a pager, an editor, ps
