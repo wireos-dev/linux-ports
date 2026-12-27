@@ -1,0 +1,170 @@
+# ghostty
+
+[Ghostty](https://ghostty.org) is a terminal emulator whose core,
+**libghostty-vt**, is a library of its own with a C API: it parses what
+the shell writes, keeps the screen and the scrollback, encodes keys as
+the terminal's modes say, and gives a front end a render state to draw
+from. The port builds that library and nothing else of Ghostty: not
+its GTK app, not its OpenGL renderer, not its fonts. Under it is a
+front end of the port's own, `files/wireos/`, in C, which shows the
+render state as layers of a ViewWire scene graph and gives the
+display's keys to libghostty-vt's key encoder.
+
+What is built is a ViewWire app, `/usr/bin/ghostty-vw`: its standard
+input is the socket to the display, it starts a shell on a PTY, and it
+links the C library and nothing else, libghostty-vt being linked
+statically. It has no window, no font, no GPU, and no pixel.
+
+The port has no patch: Ghostty's source is built as it is, at the tag
+`vt-1.1.0`, the release of libghostty-vt 1.1.0.
+
+| Part | What it does |
+|---|---|
+| `files/wireos/main.c` | The program: the PTY and the shell, the loop, the display's events, and what libghostty-vt asks of a front end (writing to the PTY, the size, `XTVERSION`, synchronized output) |
+| `files/wireos/screen.c` | The render state as layers |
+| `files/wireos/keys.c` | The display's `KeyEvent`, a W3C `code` and `key`, as libghostty-vt's key event, encoded by its key encoder |
+| `files/wireos/test.c` | The tests of the keys and the grid, run by `make check` in the recipe |
+| `files/wireos/Makefile` | Compiles the front end against libghostty-vt and [the ViewWire protocol in C](../../lib/viewwire-c/README.md), C99 with every warning an error |
+| `Containerfile` | The build image: the base, a C compiler, make, nanopb, and Zig 0.17.1 and the Zig packages libghostty-vt needs, downloaded and verified by SHA-256. The runtime image: the base, `less`, `vim-tiny`, `procps`, and `htop`, and bash as the shell of the user `app` |
+| `scripts/build.sh` | Compiles libghostty-vt with Zig, offline; builds the protocol library and runs its tests; compiles the front end, hardened as Debian compiles, and runs its tests; compiles both again with AddressSanitizer and UBSan for the image tests; installs `/usr/bin/ghostty-vw` |
+
+The upstream is `https://github.com/ghostty-org/ghostty.git`, under the
+MIT license. The files of `files/` are under the MIT license too.
+
+## Zig, and what Zig fetches
+
+libghostty-vt is written in Zig, and its build fetches Zig packages.
+Neither is in Debian 13 at the versions Ghostty needs, so the build
+image downloads both, when `port.sh image` builds it, which is the step
+that has the network:
+
+| What | From | Verified by |
+|---|---|---|
+| Zig 0.17.1, for amd64 or arm64 | `https://ziglang.org/download/0.17.1/` | Its SHA-256 in the `Containerfile`, taken from ziglang.org's `index.json`, and the same as in Ghostty's `flatpak/dependencies.yml`. The minisign signature was verified with Zig's key when the hash was written down |
+| The packages of libghostty-vt 1.1.0: `aro`, `highway`, `translate_c`, `uucode`, `wuffs` | `libghostty-vt-1.1.0-deps.tar.gz` of Ghostty's release | Its SHA-256 in the `Containerfile`, the one in the release's `SHA256SUMS`, whose minisign signature, and the tarball's, were verified with Ghostty's key when it was written down |
+
+The recipe then runs under `--network=none` as every recipe does: `zig
+build --system /opt/libghostty-vt-deps` takes the packages from the
+directory and fetches nothing, with a Zig cache that is empty at
+first, as Ghostty's `PACKAGING-LIBGHOSTTY.md` asks of a package build.
+The source is read-only to it. This is the first port whose build image
+downloads anything but Debian's packages; see the proposal in
+[WireOS's docs/ports.md](https://github.com/wireos-dev/wireos/blob/main/docs/ports.md).
+
+A build from nothing takes about six minutes on a machine of 4 cores:
+a minute for the build image, five for libghostty-vt, and seconds for
+the front end. Building again after a change to `files/` takes seconds,
+since Zig's cache is in the build directory. The runtime image is 91 MB
+on disk, as st's, most of it the base; `ghostty-vw` is 2.8 MB stripped.
+
+## The screen as layers
+
+```
+root        the viewport, in the background color; it has keyboard focus
+  content   every row on screen; scrolling moves it
+    row     one for each row on screen, keyed by libghostty-vt's row ID
+      item  a run of cells that look alike, or a line under, through, or over one
+  cursor    blinks by an animation the display plays
+```
+
+- **A row is keyed by the identity libghostty-vt gives it**, which
+  stays with the row as it moves and is never reused. A row keeps its
+  layer while its identity is on screen. After a scroll, the front end
+  finds by how many rows most rows moved, moves `content` by that, and
+  sends a frame only for the rows that moved otherwise, as st's port
+  does; the layer of the row that left is given the text of the row
+  that came in, so nothing is created or removed. A line that scrolls
+  in costs 151 bytes, against 146 for st; `seq 1 5000` is two
+  transactions of 1.8 kB in all.
+- **What a row shows is compared with what its layers show**, and only
+  what differs is sent, so a row that libghostty-vt marks dirty and
+  that did not change costs nothing.
+- **A run is a text layer with a cell width**: cells next to each other
+  with the same colors and attributes, their background as the layer's
+  background. The display places each character on the grid, two cells
+  for a wide one, so box drawing, CJK, and Latin text with accents are
+  in one run with their neighbours and stay on the grid whatever font
+  draws them. A cell joins a run when its width in libghostty-vt
+  agrees with the display's, which is sure in the ranges `screen.c`
+  lists; any other, and every grapheme of several code points, is a
+  run of its own, centered in its cells. A run ends after 128 cells.
+  Spaces in the default background have no layer.
+- **The cell is the display's font's**: the `monospace` metrics of the
+  display's `Capabilities`, the advance of `0` and the line height, at
+  15 logical pixels, rounded to the screen's pixels. With ViewWire's
+  web display and Noto Mono that is 9 by 17.5. A display that sends no
+  capabilities gets st's cell, 0.6 by 1.2 em, after 200 ms; one that
+  sends them later gets a new grid.
+- **Bold, italic, faint, inverse, invisible, underline, strikethrough,
+  and overline** are drawn: the first two by the font, the next three
+  by the colors, and the last three as layers 1 pixel high (2 for a
+  cell of 24 pixels or more). Underline styles are all one line. The
+  256 colors, the colors of 24 bits, and OSC 4, 10, 11, and 12 work,
+  as libghostty-vt resolves them.
+- **The cursor** is one layer: a block with the character under it, of
+  two cells on a wide character, a bar, or an underline, as `DECSCUSR`
+  and the modes say. A hollow block is drawn as a block: a layer has
+  no border. It blinks by an `Animate` of its opacity that repeats
+  forever, which the display plays, and starts again when the cursor
+  moves, as Ghostty's does while one types; that animation is 54 of the
+  150 bytes a typed character costs, against 96 for st, whose cursor
+  does not blink.
+- **Colors.** The theme is Ghostty's default: background `#282c34`,
+  foreground `#ffffff`, and libghostty-vt's palette. A change of a
+  color by a program changes the colors of the layers, and no text is
+  sent again.
+- **Bounds.** The grid is at most 300 by 120 cells. `content` is put
+  back at the origin before it has moved 400,000 pixels, and the rows
+  off screen are dropped if there are ever 40,000 layers, the limit
+  being 50,000. libghostty-vt keeps 10,000 lines of scrollback.
+- **Synchronized output**, mode 2026, is honored: the screen is not
+  drawn while a program holds it, for at most a second.
+- **A display that does not read** is not waited for: while more than
+  256 KiB wait to be sent, the terminal goes on reading the shell and
+  draws nothing, and draws what the screen is by then once the display
+  has read. Keys are read all the while.
+
+The window is resized by the display's `Viewport`: the grid is what
+fits, libghostty-vt reflows to it, and the shell gets `SIGWINCH`.
+
+## Keys
+
+`KeyEvent` carries the W3C `key` and `code`, the modifiers, and the
+text the key enters. libghostty-vt's key names are the W3C codes, so
+`code` names the key; without one, as from a display that sends only
+`key`, the key is found from `key` as a US layout has it. The text,
+the modifiers, and the key unshifted go to libghostty-vt's key encoder,
+which is set from the terminal's modes, and what it encodes goes to the
+shell. So the keys are Ghostty's in every mode: the cursor keys and the
+keypad in application mode, modifyOtherKeys, and the Kitty keyboard
+protocol when a program asks for it.
+
+Where Ghostty differs from xterm and st, the port is Ghostty: Ctrl+[,
+Ctrl+I, and Ctrl+M are `CSI 91;5u`, `CSI 105;5u`, and `CSI 109;5u`, not
+`ESC`, `Tab`, and `CR`, and Ctrl+Shift and a letter is `CSI` *code*
+`;6u`, as Kitty encodes them, so that a program can tell them apart.
+Escape, Tab, and Enter are the keys for those.
+
+## What is missing
+
+| | |
+|---|---|
+| The pointer | No pointer event is read: no selection, no mouse reporting, no wheel, and so no way to scroll back through the scrollback libghostty-vt keeps. libghostty-vt has a mouse encoder and viewport scrolling for when the pointer is read |
+| Selection and the clipboard | The protocol has no clipboard. OSC 52 is ignored |
+| Title and bell | The protocol has neither: OSC 0 and 2 and `BEL` do nothing |
+| Images | The Kitty graphics protocol, which libghostty-vt decodes, is not drawn |
+| Fonts | One family, `monospace`, the display's, at one size; no ligatures |
+| Themes | One, built in. Ghostty's theme files are `key = value` lines that a front end could read, `palette = N=#rrggbb` among them, given to libghostty-vt as its default colors |
+| IME and composition | What `KeyEvent.text` carries is entered; there is no preedit |
+| Focus | Mode 1004 never reports: the app is not told when it loses focus |
+
+## Not verified
+
+- **The width of a cell outside the ranges that join a run.** A
+  character there is a run of its own, centered in the cells
+  libghostty-vt gives it; if the display gives it another number of
+  cells, its glyph overlaps a neighbour or leaves a gap, but nothing
+  after it moves. Emoji, which the two may count differently, were not
+  compared.
+- **arm64.** The hash of Zig for arm64 is in the `Containerfile`; the
+  port was built on amd64 only.
