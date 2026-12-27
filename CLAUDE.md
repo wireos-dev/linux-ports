@@ -22,6 +22,23 @@ a port; read it first.
   `tests/run-image.sh` starts an exported image with the arguments of
   bubblewrap that the launcher service of WireOS is to use: change it
   and `docs/images.md` together.
+- `lib/` is what ports share. `lib/viewwire-c` is the ViewWire
+  protocol for a port written in C: nanopb generates the messages
+  from ViewWire's `.proto` file when a port is built, and
+  `viewwire.[ch]` add the framing, transactions, and the validation of
+  what the display sends. Nothing generated is committed, and no port
+  carries a copy of the protocol. A recipe finds it as `PORTS_LIB_DIR`,
+  and ViewWire's `proto/` as `VIEWWIRE_PROTO_DIR`: of the checkout
+  that `VIEWWIRE_DIR` names, or else of `../viewwire`.
+- A port's own C is C99, compiled with `-Wall -Wextra -Werror`, and
+  treats what the display sends as untrusted. `st`'s recipe builds it
+  a second time with AddressSanitizer and UBSan, and the image tests
+  run the terminal under both builds.
+- `tests/st/` is the display that the image tests drive `st` with, in
+  Python, run with `uv run --with protobuf --with grpcio-tools`: never
+  a virtual environment, never `pip`. It decodes with Python's
+  protobuf, not with the C under test, and enforces the protocol's
+  rules on the scene graph.
 - `scripts/port.sh` is the mechanism. Each subcommand is a function
   `cmd_NAME` in a file of `scripts/lib/`, and its usage is the lines
   there that start with `#:`. `port.sh` itself holds what they share:
@@ -55,7 +72,7 @@ a port; read it first.
   `test-image.sh` puts a script in podman's place.
 - The image tests are functions `images_*` in files `images-*.sh`,
   which `tests/run.sh --images` and `scripts/check.sh --images` run.
-  They need podman, bubblewrap, and the network, and take minutes; run
+  They need podman, bubblewrap, uv, and the network, and take minutes; run
   them after a change to a `Containerfile`, `base/`,
   `scripts/lib/image.sh`, or `scripts/rootfs.sh`.
 

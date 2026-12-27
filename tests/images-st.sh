@@ -97,6 +97,35 @@ images_st_is_compiled_exported_and_run() {
     [ ! -e "$PORTS_WORK_DIR/st" ] || fail "the work directory is still there"
 }
 
+# The checkout of ViewWire that the port was built with.
+viewwire_proto() {
+    echo "${VIEWWIRE_DIR:-$repository/../viewwire}/proto"
+}
+
+# Runs tests/st/test_terminal.py on the image $1, with the arguments
+# that follow. Python and its packages are uv's, which may download
+# them: this is an image test.
+terminal_tests() {
+    local image=$1
+    shift
+    command -v uv > /dev/null || fail "uv is not installed: the tests of the terminal are in Python"
+    HOME=$real_home uv run --quiet --with protobuf --with grpcio-tools \
+        "$repository/tests/st/test_terminal.py" --image "$image" --proto "$(viewwire_proto)" "$@"
+}
+
+images_st_is_a_terminal() {
+    use_repository
+    local out=$case_dir/out
+    port all st "$out"
+    terminal_tests "$out/images/st" --scratch "$case_dir/release" ||
+        fail "the tests of the terminal failed: see above"
+    # Again with the build that has AddressSanitizer and UBSan, which
+    # the recipe leaves in the build directory: a report fails a test.
+    terminal_tests "$out/images/st" --scratch "$case_dir/sanitized" \
+        --program "$PORTS_WORK_DIR/st/build/asan/src/st" ||
+        fail "the tests of the terminal failed with the sanitizers: see above"
+}
+
 images_the_recipe_has_no_network_and_cannot_write_the_source() {
     use_podman
     make_upstream
