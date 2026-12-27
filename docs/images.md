@@ -311,9 +311,10 @@ what that lets a shell do is in
    end. It is all that the app can write. A terminal is of little use
    without it: a shell keeps its history there, an editor its file,
    and `TMPDIR` can name it. A write beyond the limit fails with
-   `ENOSPC`, which a test verifies. The pages are memory of the
-   machine, counted to no cgroup, since the sandbox sets none up:
-   `BYTES` for each open app is what this costs at most. Once a user
+   `ENOSPC`, which a test verifies. The pages are memory, charged to
+   the cgroup of the process that writes them: WireOS starts each app
+   in a cgroup of its own, so they count against the app's memory
+   limit, which WireOS's tests verify. Once a user
    has storage, `--bind STORAGE HOME` takes its place.
 5. `--hostname wireos` is new. `--unshare-all` gives the app a UTS
    namespace of its own, and the namespace starts as a copy: without
@@ -370,8 +371,10 @@ rest of WireOS does about images:
 
 - That `tests/run-image.sh` and the launcher service pass the same
   arguments is kept by hand: no test compares the two.
-- The limits that the sandbox does not set: processes, memory, and
-  CPU time. What a shell can do with that, and what it can read of the
+- The limits of processes, memory, and CPU time are not part of these
+  arguments: WireOS's launcher service puts the process in a cgroup
+  with its limits before it execs bubblewrap, and `tests/run-image.sh`
+  sets none. What a shell can do, and what it can read of the
   machine, is listed in
   [st's README](../ports/st/README.md#what-a-user-of-the-terminal-can-and-cannot-reach).
 - Any architecture but amd64, any kernel but 6.12, a machine with

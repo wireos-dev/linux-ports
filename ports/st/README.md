@@ -196,17 +196,22 @@ gives its user exactly what the app st itself has, and no more.
 of this is the port's doing: any app in the sandbox can do the same,
 and a shell makes it a matter of typing.
 
-1. **No limit on processes, memory, or CPU.** The sandbox sets no
-   cgroup limit and no rlimit. Inside, `ulimit -u` is the machine's
-   (31,454 here), and the cgroup namespace is empty. A fork bomb, a
-   loop that allocates, or `yes > /dev/null` on every core takes from
-   the whole machine, the launcher service and the other apps
-   included, until the kernel's OOM killer chooses a victim, which
-   need not be the app. Not tried, read from the configuration:
-   `sandbox.rs` says the same.
-2. **The home directory is memory of the machine**, counted to no
-   cgroup: each open terminal can hold its limit, and the limit is
-   the launcher service's to choose. Without `--size` a tmpfs takes up
+1. **Limits for each app, and none for a user.** WireOS's launcher
+   service starts the terminal in a cgroup of its own, with at most
+   256 MiB of memory, 128 tasks, and one core, and with no core file
+   and at most 1024 open files
+   ([WireOS's design decision 22](https://github.com/wireos-dev/wireos/blob/main/docs/design-decisions.md#22-each-app-runs-in-a-cgroup-of-its-own-with-limits)).
+   Tried in the terminal: a loop of 300 `sleep &` stops at 128 tasks,
+   and bash retries until some exit; `head -c 512M /dev/zero | tail`
+   gets the whole terminal killed and closed; `ulimit -n` is 1024.
+   `ulimit -u` is still the machine's (31,454 here), since the limit
+   of tasks is the cgroup's, and the cgroup namespace is empty, so
+   the shell cannot read its limits. Each session can open a terminal
+   with these limits, and nothing bounds their sum.
+   `tests/run-image.sh` starts the image without a cgroup.
+2. **The home directory is memory**, charged to the cgroup of the
+   process that writes it, the terminal's: what it holds counts
+   against the terminal's 256 MiB. Without `--size` a tmpfs takes up
    to half of the machine's memory.
 3. **`/dev` is a tmpfs without a size limit**, 3.9 GiB here. It is
    remounted read-only, and writing to it and to `/dev/shm` fails, so
