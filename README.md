@@ -9,8 +9,12 @@ repository and the commit to fetch, and holds the patches and the files
 that make the software a [ViewWire](https://github.com/wireos-dev/viewwire)
 app: one that sends a scene graph to the display, not pixels.
 
-There are no ports yet. The first one planned is
-[st](https://st.suckless.org), a terminal emulator that uses no toolkit;
+## Ports
+
+| Port | Upstream | State |
+|---|---|---|
+| [st](st/README.md) | [st](https://st.suckless.org), a terminal emulator that uses no toolkit | A placeholder that proves the cycle of fetch, patch, save, and build. It is not a ViewWire app yet |
+
 GTK 4 and then [Ghostty](https://ghostty.org) are to follow.
 
 ## Layout
@@ -19,13 +23,199 @@ Each port is a directory named for the software:
 
 | Path | Contents |
 |---|---|
-| `NAME/port.toml` | The upstream repository, the commit, the SHA-256 of its source, the license, and the dependencies |
-| `NAME/patches/` | The changes to the upstream source, as a patch series made by `git format-patch` |
-| `NAME/files/` | Files added to the source as a whole |
+| `NAME/port.toml` | The upstream repository, the commit, the SHA-256 of its source, the license, and a summary |
+| `NAME/patches/` | The changes to the files upstream has, as a patch series made by `git format-patch` |
+| `NAME/files/` | The files upstream does not have, added to the source as a whole |
+| `NAME/scripts/build.sh` | The build recipe of the port, optional |
 | `NAME/README.md` | What the port changes, and why |
 
-The upstream source is never committed here. It is fetched into WireOS's
-`out/` directory, where the patches are applied and the port is built.
+The rest is the mechanism:
+
+| Path | Contents |
+|---|---|
+| `scripts/port.sh` | Works on one port: `fetch`, `patch`, `save`, `status`, `build`, `rebase`, `new`, and the others below. Each subcommand is a file of `scripts/lib/` |
+| `scripts/build.sh DIR`, `scripts/check.sh`, `scripts/clean.sh`, `scripts/set-version.sh VERSION` | What WireOS builds, checks, and cleans every repository through, and gives it the version of the system with. It calls nothing else here |
+| `tests/` | The tests of `scripts/port.sh`, which `scripts/check.sh` runs. They use git repositories made on the spot as upstreams, and no network |
+| `VERSION` | The version of the system, as every repository of WireOS carries it. It is not the version of any port |
+
+The upstream source is never committed here. It is fetched into the
+**work directory**, where the patches are applied and the port is built:
+
+| Path | Contents |
+|---|---|
+| `$PORTS_WORK_DIR/NAME/source/` | The upstream source, a git repository, with the port's patches and files as commits on the branch `port` |
+| `$PORTS_WORK_DIR/NAME/build/` | What the port's recipe keeps between builds |
+
+`PORTS_WORK_DIR` is `work/` in this repository unless it is set, and git
+ignores that directory. WireOS sets it to its `out/ports/linux`.
+`PORTS_DIR` names another directory of ports than this repository, as
+the tests do.
+
+The scripts need bash, git, and GNU coreutils, findutils, sed, and tar,
+which a Debian system has.
+
+### port.toml
+
+```toml
+name = "st"
+upstream = "https://git.suckless.org/st"
+commit = "fdaadd5b1e1bc900769b3c38031c0a658e5cd4da"
+sha256 = "9cf218deffe0e8ee9027c7b1a9a6d91f6d8ee6fe24171733590e98909dcf007f"
+license = "MIT"
+summary = "A terminal emulator that uses no toolkit; a placeholder port that proves the cycle"
+```
+
+The file is read by a shell script and not by a TOML parser, so it is
+kept to a subset of TOML that both read the same way: comments, blank
+lines, and lines of the form `key = "value"` with exactly that spacing
+and no escape in the value. All six keys are required, each once, and
+any other key is an error; a field that is added later, such as the
+dependencies or the container image, is added to the script with it.
+
+- `name` is the name of the directory: lower-case letters, digits, and
+  `+`, `.`, `_`, `-`, starting with a letter or a digit.
+- `upstream` is a git repository: an `https://`, `git://`, `ssh://`, or
+  `file://` URL, or an absolute path.
+- `commit` is the full hash of the commit, never a branch or a tag,
+  which can be moved.
+- `sha256` is the SHA-256 of the source at that commit, defined below.
+- `license` is the SPDX expression of the upstream's license, which the
+  patches are under too.
+
+### The SHA-256 of the source
+
+`sha256` is the SHA-256 of a manifest that has one record for each file
+in the tree of the commit, in the order of `git ls-tree -r`, which is
+the order of the paths as bytes:
+
+```
+MODE SP HASH SP PATH NUL
+```
+
+`MODE` is git's mode of the file: `100644`, `100755`, `120000` for a
+symbolic link, `160000` for a submodule. `HASH` is the SHA-256 of the
+file's content in lower-case hexadecimal; for a symbolic link, of its
+target; for a submodule, the commit that git records, as it is.
+`PATH` is the path from the root of the tree, as bytes, unquoted. `SP`
+is one space and `NUL` one zero byte. `scripts/port.sh sha256 NAME`
+prints it.
+
+It is defined this way, and not as the SHA-256 of `git archive`'s
+output, because it depends on nothing but the content. The bytes of a
+tar archive are not promised to be the same across versions of git,
+and `export-subst` and `export-ignore` in a `.gitattributes` change
+what is archived. Git's own tree hash is stable, but with SHA-1: a
+manifest of `git ls-tree`'s blob hashes would add nothing to the commit
+hash. The cost is that the content of every file is hashed when a
+commit is fetched.
+
+The hash covers the tree of the commit, not its history or its message.
+Two commits with the same files have the same `sha256`.
+
+## Working on a port
+
+```sh
+scripts/port.sh fetch st     # the commit of port.toml, into source/, verified
+scripts/port.sh patch st     # the branch "port": patches/, then files/
+```
+
+`fetch` is the only step that uses the network. It fetches the one
+commit where the server gives a commit by its hash, and every branch
+and tag where it does not; it verifies that it has exactly that commit
+and that the SHA-256 is the one in `port.toml`, and leaves no `source/`
+when one of them does not hold.
+
+Now edit in `$PORTS_WORK_DIR/st/source` and commit there, with git, on
+the branch `port`: one commit for each change that should be one patch.
+Then:
+
+```sh
+scripts/port.sh save st      # the commits, back into patches/ and files/
+git add st && git commit     # here: the port is what is kept
+```
+
+`save` divides the commits by path. A path that upstream does not have
+at the commit is a file of `files/`, as it is at the tip of the branch,
+whichever commits made it. What the commits change in the paths that
+upstream has is the patches: one for each commit that changes any, in
+order. So a new file is added by creating it in `source/` and
+committing it, and it does not matter that the commit `patch` makes of
+`files/` is in the middle of the branch afterwards. A file upstream has
+that is renamed becomes a deletion in a patch and a file in `files/`.
+`files/` holds regular files only, and a merge commit cannot be saved.
+
+`patch` and then `save` gives `patches/` and `files/` again, byte for
+byte: the patches carry no commit hash, no version of git, and full
+blob hashes, and `git` is run without the user's configuration. Before
+`save` replaces anything, it applies what it wrote to the upstream
+commit and verifies that the result is the tree of the branch.
+
+```sh
+scripts/port.sh status       # every port: fetched? applied? anything unsaved?
+scripts/port.sh unsaved      # fails, and lists the ports, if there is
+```
+
+Work is **unsaved** when it is in `source/` and neither in the port nor
+upstream: uncommitted changes, files git neither tracks nor ignores,
+commits on any branch since the last `patch` or `save`, a `git am` or
+`git rebase` that has stopped. `patch` and `distclean` refuse to drop unsaved work
+without `--force`, and `save` refuses, without `--force`, to replace a
+port that was changed since it was applied. The work directory is under
+`out/` in WireOS, which is removed as a whole, so look at `unsaved`
+before removing it.
+
+```sh
+scripts/port.sh build st DIR     # run the recipe on source/ as it is
+scripts/port.sh clean st         # remove build/
+scripts/port.sh distclean st     # remove the work directory of the port
+```
+
+### Upgrading to a new upstream commit
+
+```sh
+scripts/port.sh rebase st COMMIT
+```
+
+It fetches the commit, rebases the branch `port` onto it, and writes
+`commit` and `sha256` in `port.toml`, `patches/`, and `files/` anew. If
+a patch conflicts, the rebase stops in `source/`: resolve it there with
+git, `git add`, `git rebase --continue`, and run the same command again
+to finish; or `git rebase --abort`, and nothing has changed.
+
+### A new port
+
+```sh
+scripts/port.sh new NAME UPSTREAM COMMIT
+```
+
+It fetches the commit and writes `NAME/port.toml`, with the SHA-256,
+and a `NAME/README.md`. Set `license` and `summary`, then `patch`, and
+work as above.
+
+### The build recipe
+
+`scripts/port.sh build NAME DIR` runs `NAME/scripts/build.sh SOURCE OUT`
+in the port's `build/` directory. `SOURCE` is the patched source and
+`OUT` is `DIR`, both absolute: a program goes in `OUT/bin`.
+`PORT_BUILD_DIR` is the build directory, `PORT_DIR` the port's
+directory, and `PORT_NAME` its name. A recipe does not use the network,
+and writes only to the build directory and to `OUT`: the build fails if
+git sees a change in the source afterwards. A port without a recipe
+builds nothing.
+
+`scripts/build.sh DIR` builds every port into `DIR`, fetching and
+patching those that need it, and so uses the network the first time.
+
+### What is trusted
+
+The port is trusted: its recipe is run. The fetched source is not.
+`fetch`, `patch`, `save`, `status`, `unsaved`, and `rebase` run nothing
+from it: git runs without hooks, without the user's and the system's
+configuration except to fetch, and without the transport that runs a
+command. A file of `files/` cannot be a symbolic link, be inside a
+`.git`, replace a file of the source, or be written through a symbolic
+link of the source, and `git am` refuses a patch that would write
+outside the work tree.
 
 ## License
 

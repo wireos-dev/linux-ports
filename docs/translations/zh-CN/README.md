@@ -10,9 +10,13 @@ upstream 仓库和 commit，并存放 patch 以及新增的文件，让该软件
 [ViewWire](https://github.com/wireos-dev/viewwire) app，也就是向 display
 发送 scene graph 而不是像素的 app。
 
-目前还没有任何 port。计划中的第一个是
-[st](https://st.suckless.org)，一个不使用 toolkit 的终端模拟器；之后是
-GTK 4，然后是 [Ghostty](https://ghostty.org)。
+## Ports
+
+| Port | Upstream | 状态 |
+|---|---|---|
+| [st](../../../st/README.md) | [st](https://st.suckless.org)，一个不使用 toolkit 的终端模拟器 | 占位用的 port，用来验证 fetch、patch、save、build 的整个流程。它还不是 ViewWire app |
+
+之后是 GTK 4，然后是 [Ghostty](https://ghostty.org)。
 
 ## 目录结构
 
@@ -20,13 +24,182 @@ GTK 4，然后是 [Ghostty](https://ghostty.org)。
 
 | 路径 | 内容 |
 |---|---|
-| `NAME/port.toml` | upstream 仓库、commit、源代码的 SHA-256、许可证，以及依赖 |
-| `NAME/patches/` | 对 upstream 源代码的修改，是 `git format-patch` 生成的 patch series |
-| `NAME/files/` | 整个新增到源代码中的文件 |
+| `NAME/port.toml` | upstream 仓库、commit、源代码的 SHA-256、许可证，以及摘要 |
+| `NAME/patches/` | 对 upstream 已有文件的修改，是 `git format-patch` 生成的 patch series |
+| `NAME/files/` | upstream 没有的文件，整个新增到源代码中 |
+| `NAME/scripts/build.sh` | 这个 port 的 build recipe，可省略 |
 | `NAME/README.md` | 这个 port 改了什么，以及原因 |
 
-upstream 的源代码不会 commit 到这里。它会被获取到 WireOS 的 `out/`
-目录，在那里应用 patch 并构建。
+其余是机制本身：
+
+| 路径 | 内容 |
+|---|---|
+| `scripts/port.sh` | 处理单个 port：`fetch`、`patch`、`save`、`status`、`build`、`rebase`、`new`，以及下文提到的其他子命令。每个子命令是 `scripts/lib/` 中的一个文件 |
+| `scripts/build.sh DIR`、`scripts/check.sh`、`scripts/clean.sh`、`scripts/set-version.sh VERSION` | WireOS 用来构建、检查、清理每个仓库，并赋予它系统版本的四个脚本。WireOS 不会调用这里的其他东西 |
+| `tests/` | `scripts/port.sh` 的测试，由 `scripts/check.sh` 运行。测试以当场创建的 git 仓库作为 upstream，不使用网络 |
+| `VERSION` | 系统的版本，WireOS 的每个仓库都带有。它不是任何 port 的版本 |
+
+upstream 的源代码不会 commit 到这里。它会被获取到**工作目录**，在那里应用
+patch 并构建：
+
+| 路径 | 内容 |
+|---|---|
+| `$PORTS_WORK_DIR/NAME/source/` | upstream 的源代码，是一个 git 仓库，port 的 patch 和文件是 branch `port` 上的 commit |
+| `$PORTS_WORK_DIR/NAME/build/` | port 的 recipe 在两次构建之间保留的东西 |
+
+没有设置 `PORTS_WORK_DIR` 时，它是这个仓库中的 `work/`，git 会忽略该目录。
+WireOS 把它设为自己的 `out/ports/linux`。`PORTS_DIR` 可以指定这个仓库以外
+的 ports 目录，测试就是这样用的。
+
+这些脚本需要 bash、git，以及 GNU coreutils、findutils、sed 和 tar，
+Debian 系统都有。
+
+### port.toml
+
+```toml
+name = "st"
+upstream = "https://git.suckless.org/st"
+commit = "fdaadd5b1e1bc900769b3c38031c0a658e5cd4da"
+sha256 = "9cf218deffe0e8ee9027c7b1a9a6d91f6d8ee6fe24171733590e98909dcf007f"
+license = "MIT"
+summary = "A terminal emulator that uses no toolkit; a placeholder port that proves the cycle"
+```
+
+这个文件由 shell 脚本读取，而不是 TOML parser，所以只使用两者读法相同的
+TOML 子集：注释、空行，以及 `key = "value"` 形式的行，空格必须完全如此，
+value 中不能有转义字符。六个 key 都必须出现，且各只出现一次，其他 key
+一律视为错误；以后新增的字段（例如依赖或 container image）会连同脚本一起
+加入。
+
+- `name` 是目录的名称：小写字母、数字，以及 `+`、`.`、`_`、`-`，以字母或
+  数字开头。
+- `upstream` 是一个 git 仓库：`https://`、`git://`、`ssh://` 或 `file://`
+  URL，或者绝对路径。
+- `commit` 是 commit 的完整 hash，绝不是 branch 或 tag，因为那些可以被
+  移动。
+- `sha256` 是该 commit 的源代码的 SHA-256，定义见下文。
+- `license` 是 upstream 许可证的 SPDX expression，patch 也适用同一许可证。
+
+### 源代码的 SHA-256
+
+`sha256` 是一份 manifest 的 SHA-256。manifest 中，commit 的 tree 里每个
+文件有一条记录，顺序与 `git ls-tree -r` 相同，也就是路径的字节顺序：
+
+```
+MODE SP HASH SP PATH NUL
+```
+
+`MODE` 是 git 记录的文件 mode：`100644`、`100755`，symbolic link 是
+`120000`，submodule 是 `160000`。`HASH` 是文件内容的 SHA-256，以小写十六
+进制表示；symbolic link 则是其目标的 SHA-256；submodule 则是 git 记录的
+commit，原样写入。`PATH` 是从 tree 根目录算起的路径，以字节表示，不加
+引号。`SP` 是一个空格，`NUL` 是一个零字节。`scripts/port.sh sha256 NAME`
+会打印这个值。
+
+之所以这样定义，而不是取 `git archive` 输出的 SHA-256，是因为它只取决于
+内容。tar 归档的字节并不保证在不同版本的 git 之间相同，而且
+`.gitattributes` 中的 `export-subst` 和 `export-ignore` 会改变归档的内容。
+git 自己的 tree hash 是稳定的，但用的是 SHA-1：由 `git ls-tree` 的 blob
+hash 组成的 manifest，并不会比 commit hash 多保证什么。代价是获取 commit
+时要对每个文件的内容计算 hash。
+
+这个 hash 覆盖 commit 的 tree，不覆盖它的历史或 commit message。文件
+相同的两个 commit，`sha256` 也相同。
+
+## 在 port 上工作
+
+```sh
+scripts/port.sh fetch st     # port.toml 指定的 commit，获取到 source/ 并验证
+scripts/port.sh patch st     # branch "port"：先 patches/，再 files/
+```
+
+`fetch` 是唯一使用网络的步骤。服务器允许按 hash 获取 commit 时，它只获取
+那一个 commit，否则获取所有 branch 和 tag；它会验证拿到的确实是那个
+commit，而且 SHA-256 与 `port.toml` 中的相同，只要有一项不成立，就不会留下
+`source/`。
+
+接着在 `$PORTS_WORK_DIR/st/source` 中编辑，并用 git 在 branch `port` 上
+commit：每个应该成为一个 patch 的修改各一个 commit。然后：
+
+```sh
+scripts/port.sh save st      # 把 commit 写回 patches/ 和 files/
+git add st && git commit     # 在这里：要保存的是 port
+```
+
+`save` 按路径划分这些 commit。upstream 在该 commit 没有的路径，就是
+`files/` 中的文件，内容取自 branch 的顶端，不论是哪些 commit 造成的。这些
+commit 对 upstream 已有路径的修改则是 patch：每个有这类修改的 commit 各
+一个，按顺序排列。因此要新增文件，只要在 `source/` 中创建并 commit 即可；
+`patch` 为 `files/` 创建的那个 commit 之后落在 branch 的中间也没有关系。
+upstream 已有的文件如果被重命名，会变成 patch 中的删除，加上 `files/` 中的
+一个文件。`files/` 只能放普通文件，merge commit 无法 save。
+
+先 `patch` 再 `save`，会得到逐字节相同的 `patches/` 和 `files/`：patch
+中没有 commit hash、没有 git 的版本，blob hash 是完整的，而且运行 `git` 时
+不使用用户的配置。`save` 在替换任何东西之前，会把写出的内容应用到
+upstream commit 上，并验证结果就是 branch 的 tree。
+
+```sh
+scripts/port.sh status       # 每个 port：fetch 了吗？应用了吗？有未保存的工作吗？
+scripts/port.sh unsaved      # 如果有，就失败并列出那些 port
+```
+
+**未保存**（unsaved）的工作，是指在 `source/` 中、但既不在 port 也不在
+upstream 中的东西：尚未 commit 的修改、git 既未跟踪也未忽略的文件、上次
+`patch` 或 `save` 之后任何 branch 上的 commit、停在中途的 `git am` 或
+`git rebase`。没有 `--force` 时，`patch` 和 `distclean` 会拒绝丢弃未保存的
+工作，`save` 也会拒绝替换一个在应用之后被改过的 port。在 WireOS 中，工作
+目录位于 `out/` 之下，而 `out/` 会被整个删除，所以删除之前请先看
+`unsaved`。
+
+```sh
+scripts/port.sh build st DIR     # 以 source/ 当前的样子运行 recipe
+scripts/port.sh clean st         # 删除 build/
+scripts/port.sh distclean st     # 删除这个 port 的工作目录
+```
+
+### 升级到新的 upstream commit
+
+```sh
+scripts/port.sh rebase st COMMIT
+```
+
+它会获取该 commit，把 branch `port` rebase 到它上面，并重新写出
+`port.toml` 中的 `commit` 和 `sha256`、`patches/` 以及 `files/`。如果某个
+patch 发生冲突，rebase 会停在 `source/` 中：在那里用 git 解决冲突、
+`git add`、`git rebase --continue`，再运行一次相同的命令来完成；或者
+`git rebase --abort`，一切保持原样。
+
+### 新增 port
+
+```sh
+scripts/port.sh new NAME UPSTREAM COMMIT
+```
+
+它会获取该 commit，并写出含 SHA-256 的 `NAME/port.toml` 和
+`NAME/README.md`。设置 `license` 和 `summary`，然后 `patch`，再按上面的
+方式工作。
+
+### Build recipe
+
+`scripts/port.sh build NAME DIR` 会在 port 的 `build/` 目录中运行
+`NAME/scripts/build.sh SOURCE OUT`。`SOURCE` 是应用 patch 后的源代码，
+`OUT` 是 `DIR`，两者都是绝对路径：程序放在 `OUT/bin`。`PORT_BUILD_DIR` 是
+build 目录，`PORT_DIR` 是 port 的目录，`PORT_NAME` 是它的名称。recipe 不
+使用网络，而且只写入 build 目录和 `OUT`：构建之后如果 git 发现源代码有
+变动，构建就算失败。没有 recipe 的 port 什么都不构建。
+
+`scripts/build.sh DIR` 会把每个 port 构建到 `DIR` 中，需要时先 fetch 和
+patch，所以第一次运行会使用网络。
+
+### 信任范围
+
+port 是受信任的：它的 recipe 会被运行。获取来的源代码则不受信任。
+`fetch`、`patch`、`save`、`status`、`unsaved` 和 `rebase` 不会运行其中的
+任何东西：git 运行时不使用 hook，除了 fetch 以外不使用用户和系统的配置，
+也不使用会运行命令的 transport。`files/` 中的文件不能是 symbolic link、
+不能位于 `.git` 之内、不能替换源代码中的文件，也不能经由源代码中的
+symbolic link 写入；`git am` 会拒绝要写到 work tree 之外的 patch。
 
 ## 许可证
 
