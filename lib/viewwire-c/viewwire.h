@@ -96,9 +96,20 @@ int vw_decode_event(const uint8_t *data, size_t len, viewwire_v1_DisplayToApp *e
  * Whether an event keeps the limits of the protocol: numbers finite
  * and at most 1,000,000 in magnitude, a viewport that is not negative,
  * known phases, and in a key event the strings without control
- * characters, as valid UTF-8, with a key of at least one byte.
+ * characters, as valid UTF-8, with a key of at least one byte; in
+ * capabilities, feature names and font families as the protocol names
+ * them, none twice, and metrics within their bounds; in a text size, a
+ * layer that is not 0 and a baseline within the height.
  */
 int vw_event_valid(const viewwire_v1_DisplayToApp *event);
+
+/* Whether the display named the feature in its capabilities. */
+int vw_has_feature(const viewwire_v1_Capabilities *caps, const char *name);
+
+/* The metrics of the font the display uses for a family, such as
+ * "monospace", or NULL if it gave none. */
+const viewwire_v1_FontMetrics *vw_font_metrics(const viewwire_v1_Capabilities *caps,
+                                               const char *family);
 
 /* A layer ID that is not in use: never 0, unless there is none left. */
 uint32_t vw_new_id(vw_conn *c);

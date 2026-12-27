@@ -89,7 +89,11 @@ Everything read from the descriptor is untrusted.
 - An event is dropped unless it keeps the protocol's limits
   (`vw_event_valid`): finite numbers of at most 1,000,000, known
   phases, and key strings that are valid UTF-8 without control
-  characters.
+  characters. `Capabilities` must name each feature and font once, with
+  a ratio of screen pixels in (0, 16] and font metrics in [0, 16] ems
+  whose line height holds the ascent and the descent; a `TextSizeEvent`
+  must name a layer and a baseline within its height.
+  `vw_has_feature` and `vw_font_metrics` read capabilities so checked.
 - A transaction is at most 16 MiB, and at most `max_pending`, 64 MiB,
   wait for a display that does not read: `vw_commit` fails beyond
   that, and the program decides what then.

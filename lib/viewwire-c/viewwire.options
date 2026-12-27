@@ -24,3 +24,8 @@ viewwire.v1.Animate.keyframe_easings     type:FT_POINTER
 viewwire.v1.KeyEvent.code                max_size:33
 viewwire.v1.KeyEvent.key                 max_size:65
 viewwire.v1.KeyEvent.text                max_size:65
+# At most 64 names of at most 64 bytes, and 16 fonts, each a family of
+# at most 64 bytes: about 5 KB in the struct of an event.
+viewwire.v1.Capabilities.features        max_count:64 max_size:65
+viewwire.v1.Capabilities.fonts           max_count:16
+viewwire.v1.FontMetrics.family           max_size:65

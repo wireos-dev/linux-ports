@@ -419,6 +419,90 @@ test_layer_ids_are_never_zero_and_are_given_out_again(void)
 	finish();
 }
 
+static viewwire_v1_DisplayToApp
+capabilities(void)
+{
+	viewwire_v1_DisplayToApp event = viewwire_v1_DisplayToApp_init_zero;
+	viewwire_v1_Capabilities *caps = &event.body.capabilities;
+
+	event.which_body = viewwire_v1_DisplayToApp_capabilities_tag;
+	caps->features_count = 2;
+	strcpy(caps->features[0], "keys");
+	strcpy(caps->features[1], "fixed-pitch-text");
+	caps->screen_pixels_per_logical_pixel = 2;
+	caps->fonts_count = 1;
+	strcpy(caps->fonts[0].family, "monospace");
+	caps->fonts[0].zero_advance = 0.6f;
+	caps->fonts[0].ascent = 0.8f;
+	caps->fonts[0].descent = 0.2f;
+	caps->fonts[0].line_height = 1.2f;
+	return event;
+}
+
+static void
+test_capabilities_and_text_sizes_are_validated(void)
+{
+	viewwire_v1_DisplayToApp event, got;
+	const viewwire_v1_FontMetrics *mono;
+	uint8_t buf[8192];
+	size_t len;
+
+	start();
+	event = capabilities();
+	CHECK(vw_event_valid(&event));
+	len = encode_event(&event, buf, sizeof(buf));
+	CHECK(vw_decode_event(buf, len, &got) == 1);
+	CHECK(vw_has_feature(&got.body.capabilities, "fixed-pitch-text"));
+	CHECK(!vw_has_feature(&got.body.capabilities, "fixed-pitch"));
+	mono = vw_font_metrics(&got.body.capabilities, "monospace");
+	CHECK(mono && mono->zero_advance == 0.6f && mono->line_height == 1.2f);
+	CHECK(!vw_font_metrics(&got.body.capabilities, "serif"));
+
+	event = capabilities();
+	strcpy(event.body.capabilities.features[1], "Keys");
+	CHECK(!vw_event_valid(&event));
+	event = capabilities();
+	strcpy(event.body.capabilities.features[1], "keys");
+	CHECK(!vw_event_valid(&event));
+	event = capabilities();
+	event.body.capabilities.features[1][0] = '\0';
+	CHECK(!vw_event_valid(&event));
+	event = capabilities();
+	event.body.capabilities.screen_pixels_per_logical_pixel = 0;
+	CHECK(!vw_event_valid(&event));
+	event = capabilities();
+	event.body.capabilities.has_screen_pixels_per_inch = true;
+	event.body.capabilities.screen_pixels_per_inch = NAN;
+	CHECK(!vw_event_valid(&event));
+	event = capabilities();
+	strcpy(event.body.capabilities.fonts[0].family, "mono;space");
+	CHECK(!vw_event_valid(&event));
+	event = capabilities();
+	event.body.capabilities.fonts[0].zero_advance = 17;
+	CHECK(!vw_event_valid(&event));
+	event = capabilities();
+	event.body.capabilities.fonts[0].line_height = 0.5f;
+	CHECK(!vw_event_valid(&event));
+	event = capabilities();
+	event.body.capabilities.fonts_count = 2;
+	event.body.capabilities.fonts[1] = event.body.capabilities.fonts[0];
+	CHECK(!vw_event_valid(&event));
+
+	memset(&event, 0, sizeof(event));
+	event.which_body = viewwire_v1_DisplayToApp_text_size_tag;
+	event.body.text_size.layer_id = 3;
+	event.body.text_size.width = 90;
+	event.body.text_size.height = 18;
+	event.body.text_size.baseline = 14;
+	CHECK(vw_event_valid(&event));
+	event.body.text_size.baseline = 19;
+	CHECK(!vw_event_valid(&event));
+	event.body.text_size.baseline = 14;
+	event.body.text_size.layer_id = 0;
+	CHECK(!vw_event_valid(&event));
+	finish();
+}
+
 int
 main(void)
 {
@@ -428,6 +512,7 @@ main(void)
 	test_a_transaction_is_one_framed_message();
 	test_a_display_that_does_not_read_never_blocks_the_app();
 	test_layer_ids_are_never_zero_and_are_given_out_again();
+	test_capabilities_and_text_sizes_are_validated();
 	if (failures) {
 		fprintf(stderr, "%d check(s) failed\n", failures);
 		return 1;

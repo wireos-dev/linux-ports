@@ -193,6 +193,102 @@ key_valid(const viewwire_v1_KeyEvent *key)
 	return 1;
 }
 
+/* Whether a name is 1 to 64 bytes of lowercase ASCII letters, digits,
+ * and hyphens, as a feature is named. */
+static int
+feature_name(const char *s)
+{
+	size_t i;
+
+	for (i = 0; s[i]; i++) {
+		if (!((s[i] >= 'a' && s[i] <= 'z') || (s[i] >= '0' && s[i] <= '9') || s[i] == '-'))
+			return 0;
+	}
+	return i > 0;
+}
+
+/* Whether a name is 1 to 64 bytes of ASCII letters, digits, spaces,
+ * and hyphens, as a font family is named. */
+static int
+family_name(const char *s)
+{
+	size_t i;
+
+	for (i = 0; s[i]; i++) {
+		if (!((s[i] >= 'a' && s[i] <= 'z') || (s[i] >= 'A' && s[i] <= 'Z') ||
+		      (s[i] >= '0' && s[i] <= '9') || s[i] == ' ' || s[i] == '-'))
+			return 0;
+	}
+	return i > 0;
+}
+
+static int
+capabilities_valid(const viewwire_v1_Capabilities *caps)
+{
+	const viewwire_v1_FontMetrics *font;
+	pb_size_t i, k;
+
+	/* nanopb refused more names or fonts than the arrays hold, and a
+	 * longer string, and ended each string with a zero. */
+	for (i = 0; i < caps->features_count; i++) {
+		if (!feature_name(caps->features[i]))
+			return 0;
+		for (k = 0; k < i; k++) {
+			if (!strcmp(caps->features[i], caps->features[k]))
+				return 0;
+		}
+	}
+	if (!(caps->screen_pixels_per_logical_pixel > 0) ||
+	    !finite_within(caps->screen_pixels_per_logical_pixel, 0, 16))
+		return 0;
+	if (caps->has_screen_pixels_per_inch &&
+	    (!(caps->screen_pixels_per_inch > 0) ||
+	     !finite_within(caps->screen_pixels_per_inch, 0, 10000)))
+		return 0;
+	for (i = 0; i < caps->fonts_count; i++) {
+		font = &caps->fonts[i];
+		if (!family_name(font->family))
+			return 0;
+		for (k = 0; k < i; k++) {
+			if (!strcmp(font->family, caps->fonts[k].family))
+				return 0;
+		}
+		if (!finite_within(font->zero_advance, 0, 16) || !finite_within(font->ascent, 0, 16) ||
+		    !finite_within(font->descent, 0, 16) || !finite_within(font->line_height, 0, 16))
+			return 0;
+		/* With room for rounding in a display that adds the two. */
+		if (font->line_height + 1e-4f < font->ascent + font->descent)
+			return 0;
+	}
+	return 1;
+}
+
+/* Whether a capability is among the features the display named. */
+int
+vw_has_feature(const viewwire_v1_Capabilities *caps, const char *name)
+{
+	pb_size_t i;
+
+	for (i = 0; i < caps->features_count; i++) {
+		if (!strcmp(caps->features[i], name))
+			return 1;
+	}
+	return 0;
+}
+
+/* The metrics of a family that the display named, or NULL. */
+const viewwire_v1_FontMetrics *
+vw_font_metrics(const viewwire_v1_Capabilities *caps, const char *family)
+{
+	pb_size_t i;
+
+	for (i = 0; i < caps->fonts_count; i++) {
+		if (!strcmp(caps->fonts[i].family, family))
+			return &caps->fonts[i];
+	}
+	return NULL;
+}
+
 int
 vw_event_valid(const viewwire_v1_DisplayToApp *event)
 {
@@ -212,6 +308,13 @@ vw_event_valid(const viewwire_v1_DisplayToApp *event)
 		       finite_within(event->body.gesture.span, 0, MAX_NUMBER);
 	case viewwire_v1_DisplayToApp_key_tag:
 		return key_valid(&event->body.key);
+	case viewwire_v1_DisplayToApp_capabilities_tag:
+		return capabilities_valid(&event->body.capabilities);
+	case viewwire_v1_DisplayToApp_text_size_tag:
+		return event->body.text_size.layer_id != 0 &&
+		       finite_within(event->body.text_size.width, 0, MAX_NUMBER) &&
+		       finite_within(event->body.text_size.height, 0, MAX_NUMBER) &&
+		       finite_within(event->body.text_size.baseline, 0, event->body.text_size.height);
 	default:
 		/* A body of a newer protocol, or none. */
 		return 0;
