@@ -1,0 +1,17 @@
+# The images of the port st. BASE is the base image, base/Containerfile,
+# which scripts/port.sh image builds first and passes.
+ARG BASE
+
+# What st is compiled in: the compiler and the headers. Nothing of it
+# is in the image st runs in.
+FROM ${BASE} AS build
+RUN DEBIAN_FRONTEND=noninteractive apt-get --yes install \
+        gcc libc6-dev make pkg-config \
+        libx11-dev libxft-dev libfontconfig-dev libfreetype-dev
+
+# What st runs in: the shared libraries it links. The shell, tic, and
+# the passwd entry are the base's; the recipe adds st and its terminfo
+# entry.
+FROM ${BASE} AS runtime
+RUN DEBIAN_FRONTEND=noninteractive apt-get --yes install \
+        libx11-6 libxft2 libfontconfig1 libfreetype6

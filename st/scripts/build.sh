@@ -1,13 +1,17 @@
 #!/bin/sh
-# The build recipe of the port st, run by scripts/port.sh build:
+# The build recipe of the port st, run by scripts/port.sh build in the
+# port's build image, with no network:
 #
 #   scripts/build.sh SOURCE OUT
 #
-# A placeholder: it does not compile st, which needs the headers of
-# X11 until the port has a ViewWire front end, and it installs nothing
-# into OUT. It verifies that SOURCE is the patched tree and writes it as
-# a tar archive in the build directory, the current directory, so that
-# every step of a port, the build included, is exercised.
+# SOURCE is read-only, and st's Makefile compiles where the source is,
+# so the source is copied into the build directory, the current
+# directory, and compiled there. What is put in OUT is added to the
+# runtime image: st, and the terminfo entries that it names itself by.
+#
+# This is upstream's st with its X11 front end, which proves that the
+# image compiles C software with dependencies; it cannot open a display
+# in WireOS.
 set -eu
 
 if [ $# != 2 ]; then
@@ -15,6 +19,7 @@ if [ $# != 2 ]; then
     exit 2
 fi
 source=$1
+out=$2
 
 grep -q '^VERSION = .*-wireos$' "$source/config.mk" || {
     echo "st: config.mk does not carry the version of the port: the patches are not applied" >&2
@@ -25,8 +30,13 @@ grep -q '^VERSION = .*-wireos$' "$source/config.mk" || {
     exit 1
 }
 
-# The same bytes for the same tree: the files in order, with no owner,
-# no time, and no permission that depends on the umask.
-tar --create --file st-source.tar --directory "$source" --exclude=./.git \
-    --sort=name --owner=0 --group=0 --numeric-owner --mtime=@0 --mode=a+rX,u+w,go-w .
-echo "st: verified the patched source and archived it in $PWD/st-source.tar; nothing is compiled or installed yet"
+rm -rf src
+mkdir src
+tar --create --directory "$source" --exclude=./.git . | tar --extract --directory src
+make -C src st
+
+mkdir -p "$out/usr/bin" "$out/usr/share/terminfo"
+cp src/st "$out/usr/bin/st"
+# As upstream's "make install" does, but into OUT: st-256color, which
+# st sets TERM to, and the other entries of st.info.
+tic -sx -o "$out/usr/share/terminfo" src/st.info
