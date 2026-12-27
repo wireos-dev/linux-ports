@@ -119,7 +119,8 @@ scripts/port.sh fetch st     # the commit of port.toml, into source/, verified
 scripts/port.sh patch st     # the branch "port": patches/, then files/
 ```
 
-`fetch` is the only step that uses the network. It fetches the one
+Fetching is the only step that uses the network: `fetch` here, and
+`rebase` and `new` below, which fetch a commit too. It fetches the one
 commit where the server gives a commit by its hash, and every branch
 and tag where it does not; it verifies that it has exactly that commit
 and that the SHA-256 is the one in `port.toml`, and leaves no `source/`

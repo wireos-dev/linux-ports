@@ -29,8 +29,8 @@ a port; read it first.
   and sets its version with `scripts/set-version.sh VERSION`
   ([WireOS's design decisions 10 and 13](https://github.com/wireos-dev/wireos/blob/main/docs/design-decisions.md)).
   It calls nothing else here: keep their names and arguments.
-  `scripts/build.sh` puts programs in `DIR/bin` and nothing elsewhere
-  in `DIR` but what WireOS takes from it.
+  `scripts/build.sh` puts programs in `DIR/bin` and nothing else in
+  `DIR`: WireOS takes `bin` from it and expects nothing to be left.
 - This repository has no version of its own. `VERSION` holds the version
   of the system. Never change it or make a tag here by hand:
   `scripts/release-world.sh VERSION` in `wireos` does both. The version
@@ -52,8 +52,9 @@ a port; read it first.
   `save` keeps giving the same bytes. To move to another upstream
   commit, use `scripts/port.sh rebase NAME COMMIT`, which writes
   `commit` and `sha256`.
-- `fetch`, `new`, and `rebase` are the only subcommands that use the
-  network, and `scripts/check.sh` never does. A build recipe does not
+- `fetch`, `new`, `rebase`, and `all`, which fetches a port that is not
+  fetched, are the only subcommands that use the network, and
+  `scripts/check.sh` never does. A build recipe does not
   use it either, and writes only to its build directory and to `OUT`.
 - The fetched source is not trusted. Nothing but a port's recipe may
   run anything from it: run git through `g` or `sg` of `port.sh`, which

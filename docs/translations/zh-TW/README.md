@@ -113,7 +113,8 @@ scripts/port.sh fetch st     # port.toml 指定的 commit，抓到 source/ 並�
 scripts/port.sh patch st     # branch "port"：先 patches/，再 files/
 ```
 
-`fetch` 是唯一使用網路的步驟。伺服器允許以 hash 取得 commit 時，它只抓取
+抓取是唯一使用網路的步驟：這裡的 `fetch`，以及下文的 `rebase` 和 `new`，
+它們也會抓取 commit。伺服器允許以 hash 取得 commit 時，它只抓取
 那一個 commit，否則抓取所有 branch 和 tag；它會驗證拿到的確實是那個
 commit，而且 SHA-256 與 `port.toml` 中的相同，只要有一項不成立，就不會留下
 `source/`。
