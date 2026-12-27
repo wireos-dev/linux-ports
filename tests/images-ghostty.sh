@@ -1,0 +1,53 @@
+# shellcheck shell=bash
+# Sourced by tests/run.sh, and run by tests/run.sh --images: the image
+# of the port ghostty, with podman, the network, and bubblewrap. The
+# helpers are those of images-st.sh. One test, since libghostty-vt
+# takes minutes to compile.
+
+images_ghostty_is_compiled_exported_and_run_as_a_terminal() {
+    use_repository
+    local out=$case_dir/out image=$case_dir/out/images/linux-ports/ghostty base=$case_dir/out/images/linux-ports/base
+    port all ghostty "$out"
+
+    # The terminal runs in its own root file system, in the sandbox. It
+    # exits with 1 after -v, and with 0 when there is no display.
+    must_equal "$("$repository/tests/run-image.sh" "$image" -v 2>&1 || true)" "ghostty-vw (libghostty-vt 1.1.0)"
+    must_equal "$("$repository/tests/run-image.sh" "$image" < /dev/null 2>&1)" ""
+    # libghostty-vt is linked in, and nothing else but the C library:
+    # no Zig, no GTK, no OpenGL, no compiler's runtime.
+    local linked
+    linked=$(run_in "$image" /usr/bin/ldd /usr/bin/ghostty-vw)
+    must_equal "$(grep -c 'not found' <<< "$linked")" 0
+    must_equal "$(grep -c -E 'ghostty|libgtk|libGL|libEGL|libX|libstdc|libc\+\+|libasan|libubsan|libprotobuf' <<< "$linked")" 0
+    [ ! -e "$image/rootfs/opt/zig" ] || fail "Zig is in the runtime image"
+    [ -z "$(find "$image/rootfs" -name 'libghostty-vt*')" ] || fail "the library is in the runtime image"
+
+    # What a terminal needs: who it is, a home, its terminfo, a shell.
+    must_equal "$(run_in "$image" /usr/bin/id -un)" app
+    must_contain ":/home/app:/bin/bash" "$(grep '^app:' "$image/rootfs/etc/passwd")"
+    must_contain "xterm-256color" "$(run_in "$image" /usr/bin/infocmp xterm-256color)"
+    must_contain 'program = "/usr/bin/ghostty-vw"' "$(cat "$image/manifest.toml")"
+    must_contain "htop" "$(cat "$image/packages")"
+    ! grep -q -E '^(gcc|make|nanopb|curl|xz-utils)(:[a-z0-9]+)?	' "$image/packages" ||
+        fail "what the terminal is built with is in the runtime image"
+
+    # What the base has is one file on disk.
+    must_equal "$(stat -c %i "$image/rootfs/usr/bin/dash")" "$(stat -c %i "$base/rootfs/usr/bin/dash")"
+    must_equal "$(find "$out/images" -perm /6000)" ""
+    [ ! -e "$out/bin" ] || fail "something was put in bin"
+
+    command -v uv > /dev/null || fail "uv is not installed: the tests of the terminal are in Python"
+    local each
+    for each in release sanitized; do
+        local program=()
+        if [ "$each" = sanitized ]; then
+            # The build with AddressSanitizer and UBSan, which the
+            # recipe leaves in the build directory: a report fails a test.
+            program=(--program "$PORTS_WORK_DIR/ghostty/build/asan/wireos/ghostty-vw")
+        fi
+        HOME=$real_home uv run --quiet --with protobuf --with grpcio-tools \
+            "$repository/tests/ghostty/test_terminal.py" --image "$out/images/linux-ports/ghostty" \
+            --proto "$(viewwire_proto)" --scratch "$case_dir/$each" "${program[@]}" ||
+            fail "the tests of the terminal failed ($each): see above"
+    done
+}
