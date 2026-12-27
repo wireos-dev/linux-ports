@@ -38,6 +38,7 @@ ports 那样的分类（`x11/st`）留出空间，目前还没有使用分类。
 | `ports/NAME/Containerfile` | 这个 port 用来构建和运行的 container image，可省略：`build` 和 `runtime` 两个 stage，都以 base image 为基础 |
 | `ports/NAME/scripts/build.sh` | 这个 port 的 build recipe，可省略 |
 | `ports/NAME/README.md` | 这个 port 改了什么，以及原因 |
+| `ports/NAME/decisions.md` | 只关于这个 port 的决定，连同考虑过的其他做法和理由；有决定时才有 |
 
 其余是机制本身：
 
@@ -143,7 +144,8 @@ scripts/port.sh patch st     # branch "port"：先 patches/，再 files/
 `rebase` 和 `new`，它们也会获取 commit；以及构建 image，也就是 `image`，
 它会下载 Debian 的软件包；如果某个 port 需要 Debian 没有的东西，
 也会下载它：每次下载是一个文件，用 `Containerfile` 中的 SHA-256 固定，
-并在解包之前验证：ghostty 就是这样下载 Zig 和 libghostty-vt 的 Zig 软件包。服务器允许按 hash 获取 commit 时，`fetch` 只获取
+并在解包之前验证：ghostty 就是这样下载 Zig、libghostty-vt 的 Zig 软件包
+和 Ghostty 的主题。服务器允许按 hash 获取 commit 时，`fetch` 只获取
 那一个 commit，否则获取所有 branch 和 tag；它会验证拿到的确实是那个
 commit，而且 SHA-256 与 `port.toml` 中的相同，只要有一项不成立，就不会留下
 `source/`。

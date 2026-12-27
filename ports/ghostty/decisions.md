@@ -1,0 +1,213 @@
+# Decisions of the port ghostty
+
+This document records the decisions that concern the port
+`linux-ports/ghostty` alone, with their rationale, in the form of
+[WireOS's design decisions](https://github.com/wireos-dev/wireos/blob/main/docs/design-decisions.md).
+Each is numbered and dated with the day the owner made it.
+
+The port was written while the owner was away, and these were its
+proposals, in WireOS's `docs/ports.md`, until the owner decided them.
+What concerns more than this port is recorded elsewhere, as
+[CLAUDE.md](../../CLAUDE.md#where-decisions-are-recorded) says:
+
+- That an image's build may download what Debian does not have, one
+  file pinned by SHA-256 and verified before it is unpacked, with
+  nothing of upstream running while the network is on, is a rule of
+  linux-ports, in [docs/images.md](../../docs/images.md#what-uses-the-network).
+- That the Terminal is `linux-ports/ghostty`, and `linux-ports/st`
+  stays in linux-ports, unregistered, is a decision of WireOS:
+  [design decision 24](https://github.com/wireos-dev/wireos/blob/main/docs/design-decisions.md#24-the-terminal-is-linux-portsghostty-and-st-stays-unregistered).
+- What the protocol could gain for a terminal (box drawing to the
+  cell's edges, a border on a layer, underline styles, the pointer) was
+  handed to ViewWire.
+
+## 1. A front end in C over libghostty-vt's C API
+
+**Decided:** 2026-12-28
+
+The front end is C99, `files/wireos/`, linked statically to
+`libghostty-vt.a` and to `lib/viewwire-c` and `lib/wireos-c`, compiled
+with every warning an error, and tested under AddressSanitizer and
+UBSan as st's is.
+
+libghostty-vt 1.1.0 has 31 headers of C API, about 16,000 lines with
+their documentation, and some 30 example programs in C. Everything the
+front end needed is there and nothing had to be patched: the render
+state, with each row's dirty flag and an identity that stays with the
+row; the cells' graphemes, styles, and resolved colors; the cursor; the
+key encoder, set from the terminal's modes, with the Kitty keyboard
+protocol and the W3C key names that ViewWire's `KeyEvent` carries; the
+effects a front end gives (writing to the PTY, the size, `XTVERSION`,
+synchronized output); and the default colors and the palette as
+options. The static library links with gcc and the C library alone.
+
+- **Cost:** "every row is currently marked dirty after the viewport
+  scrolls" (`include/ghostty/vt/render.h`). The front end compares what
+  a row shows with what its layers have, so this costs CPU, not bytes.
+
+| Alternative | Why not |
+|---|---|
+| A front end in Zig that imports the module and calls `libviewwire.a` | It would reach the terminal's internals, which the C API exposes as far as a front end needs; it would put Zig into the front end, reach nanopb's C through `translate-c`, and lose the build with sanitizers |
+| A front end in Zig that speaks the protocol itself | A second copy of the protocol, which [WireOS's design decision 20](https://github.com/wireos-dev/wireos/blob/main/docs/design-decisions.md#20-a-port-in-c-speaks-the-protocol-in-generated-c) avoids |
+
+## 2. The tag `vt-1.1.0`
+
+**Decided:** 2026-12-28
+
+`port.toml` pins commit `58deb5fb92503433c9da25047f9e7932b0ef1a2c`, the
+tag `vt-1.1.0` of 2026-12-10, the release of libghostty-vt 1.1.0, with
+the SHA-256 of its tree as every port has.
+
+**Rationale.** A released tag has an archive of its Zig packages,
+signed, which a commit of `main` has not, and an API that upstream
+released. Moving on is `port.sh rebase ghostty COMMIT` and the new
+hashes of what the `Containerfile` downloads.
+
+| Alternative | Why not |
+|---|---|
+| A commit of `main` | No signed archive of its packages, so `zig build --fetch` over the source with the network on, which [the rule](../../docs/images.md#what-uses-the-network) refuses; and an API that may change |
+
+## 3. Rows keyed by libghostty-vt's identity, and scrolling by the container
+
+**Decided:** 2026-12-28
+
+As in st's port, `content` holds the rows and moves when the screen
+scrolls, and a row's frame is sent only when it moved otherwise. A row
+keeps its layer while libghostty-vt's identity of it is on screen, and
+**the row that comes in takes the layer of the row that left**, which
+is then given the new text: nothing is created or removed.
+
+Measured: a new layer for each row, from a pool of two for each row of
+the screen, cost 185 bytes a scrolled line, since the content's list of
+children changes each time; reusing the layer that left costs 151,
+against 146 for st. No text of a row that stays on screen is sent
+again.
+
+- **Cost:** a row that comes back, as when a full-screen program exits,
+  is drawn again: leaving vi is about 500 bytes.
+
+| Alternative | Why not |
+|---|---|
+| A new layer for each row that comes in | 185 bytes a line instead of 151 |
+| Keeping the layers of rows that left, to show them again when they come back | Memory for rows that may never come back, and bookkeeping for a case that costs 500 bytes |
+
+## 4. The cell from the display's capabilities
+
+**Decided:** 2026-12-28
+
+The cell is the display's `monospace` advance of `0` and its line
+height at the font size, the first rounded to a whole pixel of the
+screen and the second rounded up to one: 9 by 18 at 15 logical pixels
+with the web display's Noto Mono. The program waits for `Capabilities`
+after the first `Viewport`, **at most 200 ms**, then uses st's 0.6 by
+1.2 em; a later `Capabilities` gives a new grid. Without the feature
+`fixed-pitch-text`, only ASCII joins a run.
+
+| Alternative | Why not |
+|---|---|
+| Whole logical pixels always, as st | The same with this font, and a row taller than the font's line where a ratio of 2 allows a half pixel |
+| No wait: st's cell until the capabilities come | The first screen drawn twice, at two grids |
+
+## 5. The cursor blinks on the display, and starts again when it moves
+
+**Decided:** 2026-12-28
+
+The cursor's opacity is an `Animate` from 1 to 0 over 1,200 ms with
+keyframes that make it a step, repeated forever, which the display
+plays. It is sent again when the cursor moves, so that a cursor that
+moves shows at once, as Ghostty's does while one types.
+
+- **Cost:** 54 bytes of the 150 a typed character costs; st's cursor
+  does not blink, and a character costs it 96.
+
+| Alternative | Why not |
+|---|---|
+| Not starting it again | About 96 bytes a character, but a cursor that may be hidden for up to 600 ms after a key |
+| Starting it again on keys only, not on output | Less for programs that move the cursor, the same for typing; a cursor moved by a program would be hidden at times |
+| A property in the protocol that restarts a layer's animations | Fewer bytes, but a change of ViewWire for one app; it can come later |
+
+## 6. Ghostty's theme files, in the image, and a menu that steps through them
+
+**Decided:** 2026-12-28
+
+The themes are **Ghostty's own**: the 1,243 files of
+[iTerm2-Color-Schemes](https://github.com/mbadolato/iTerm2-Color-Schemes)
+in Ghostty's format, which Ghostty's build fetches at `vt-1.1.0` as the
+dependency `iterm2_themes` of `build.zig.zon` and installs with
+`-Demit-themes` (the themes are not part of libghostty-vt). The build
+image downloads the archive Ghostty fetches,
+`ghostty-themes-release-20261204-190047-9ad0646.tgz` from Ghostty's
+`deps.files.ghostty.org`, at the SHA-256 that Ghostty's
+`flatpak/zig-packages.json` gives, and the collection's `LICENSE`, MIT,
+which the archive does not carry, at its own SHA-256, as
+[the rule](../../docs/images.md#what-uses-the-network) asks. The recipe
+installs them in `/usr/share/ghostty/themes` and
+`/usr/share/doc/ghostty-themes/LICENSE`. The license covers the
+collection; each theme's copyright stays with its author, as the
+license says.
+
+The front end parses a file when it is picked: `background`,
+`foreground`, `cursor-color`, `cursor-text`, `selection-background`,
+`selection-foreground`, and `palette = N=#rrggbb`; it passes over
+unknown keys and malformed lines. Everything about a file is bounded:
+16 KiB, lines of 256 bytes, regular files only, not through a link, and
+names that can be labels, at most 4,096.
+
+**The menu.** A menu holds at most 64 items in two levels, and the
+system UI does not scroll it, so it cannot list 1,243 themes:
+
+- **Theme:** *name*: a radio group whose heading names the theme in
+  use, with eight widely used themes: Ghostty's default colors, which
+  are no file, Dracula, Nord, Solarized Dark, Solarized Light,
+  Catppuccin Mocha, Gruvbox Dark, and Tokyo Night.
+- **All Themes:** *n* **of 1244**: Next, Previous, Next Letter, and
+  Previous Letter, which step through every theme from A to Z,
+  whatever the case, and wrap around; each item names the theme it goes
+  to, as "Next: Dracula+".
+
+With the font size, that is 15 items, some 590 logical pixels high,
+which an iPad's screen holds. The five themes that were built in are
+now the files of those names (Solarized is `iTerm2 Solarized Dark` and
+`iTerm2 Solarized Light`), and Ghostty's default colors stay the first.
+
+- **Cost:** 5 MB of the image: 577 KB of text, in 1,243 files of a
+  block each.
+- **Cost:** finding one theme of 1,243 is many steps; Next Letter makes
+  it tens, not hundreds.
+
+| Alternative | Why not |
+|---|---|
+| The five themes built in, as before | The owner chose Ghostty's own themes |
+| The themes compiled into the program | 577 KB more of a binary, and a theme file is data that a user may one day add to |
+| A list of 60 themes, the most the menu holds | Taller than any screen, as the system UI does not scroll; and still not all |
+| A submenu for each letter | The menu has two levels, and its first is the groups |
+| A theme of the user's own, from the home | The home is a tmpfs, and nothing is kept ([WireOS's open question 9](https://github.com/wireos-dev/wireos/blob/main/docs/open-questions.md)) |
+
+## 7. Ctrl+[, I, and M are xterm's until a program asks for the Kitty keyboard protocol
+
+**Decided:** 2026-12-28
+
+While the program in the terminal has not asked for the Kitty keyboard
+protocol, Ctrl+[, Ctrl+I, and Ctrl+M send `ESC`, `Tab`, and `CR`, as st
+and xterm do. Once it has, with any of its flags, they are what
+libghostty-vt's key encoder answers, `CSI 91;5u`, `CSI 105;5u`, and
+`CSI 109;5u`, as in Ghostty. Ctrl+Shift and a letter is `CSI` *code*
+`;6u` in every mode, as Ghostty encodes it. Every other key is the
+encoder's.
+
+**The owner's reason.** iPad keyboards such as Logitech's Combo Touch
+have no Escape key, and Ctrl+[ is their Escape. Ghostty sends CSI u for
+it in every mode, which a shell or vi that has not asked for the Kitty
+keyboard protocol does not read as Escape. A program that asks for the
+protocol reads CSI u, and gets it.
+
+Tested by `test_keys_are_encoded_by_the_terminal_s_modes` and
+`test_kitty_keyboard_protocol_takes_the_three_keys` in
+`files/wireos/test.c`, and by
+`test_keys_are_encoded_as_xterm_does_and_by_the_modes_of_the_terminal`
+in `tests/ghostty/test_terminal.py`.
+
+| Alternative | Why not |
+|---|---|
+| Ghostty's encoding in every mode (option A), as the port had | Ctrl+[ is not Escape for a program that reads legacy keys, and an iPad's keyboard has no other |
+| xterm's bytes for the three in every mode | A program that asked for the Kitty keyboard protocol could not tell Ctrl+[ from Escape, which is what it asked for |

@@ -18,6 +18,10 @@ statically. It has no window, no font, no GPU, and no pixel.
 The port has no patch: Ghostty's source is built as it is, at the tag
 `vt-1.1.0`, the release of libghostty-vt 1.1.0.
 
+Why it is made so, and what else was weighed, is in
+[decisions.md](decisions.md): the front end in C, the tag, the rows,
+the cell, the cursor, the themes, and the keys.
+
 | Part | What it does |
 |---|---|
 | `files/wireos/main.c` | The program: the PTY and the shell, the loop, the display's events, and what libghostty-vt asks of a front end (writing to the PTY, the size, `XTVERSION`, synchronized output) |
@@ -158,7 +162,7 @@ the three are what libghostty-vt's encoder answers, `CSI 91;5u`,
 `CSI 105;5u`, and `CSI 109;5u`, as in Ghostty, since the program reads
 them. Ctrl+Shift and a letter is `CSI` *code* `;6u` in every mode, as
 Ghostty encodes it, so that a program can tell it from Ctrl and the
-letter.
+letter ([decision 7](decisions.md#7-ctrl-i-and-m-are-xterms-until-a-program-asks-for-the-kitty-keyboard-protocol)).
 
 ## The menu
 
@@ -183,7 +187,8 @@ still work.
 - **Theme**: Ghostty's themes, the 1,243 files of
   iTerm2-Color-Schemes that Ghostty ships, in
   `/usr/share/ghostty/themes`, and Ghostty's default colors, which are
-  no file. A menu holds at most 64 items, so it does not list them:
+  no file ([decision 6](decisions.md#6-ghosttys-theme-files-in-the-image-and-a-menu-that-steps-through-them)).
+  A menu holds at most 64 items, so it does not list them:
   - **Theme:** *name*, a radio group whose heading is the theme in use:
     Ghostty's default, Dracula, Nord, Solarized Dark, Solarized Light,
     Catppuccin Mocha, Gruvbox Dark, and Tokyo Night, those of them the

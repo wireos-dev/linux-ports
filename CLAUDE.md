@@ -11,8 +11,9 @@ a port; read it first.
 
 - One directory per port, `ports/NAME`, named for the software:
   `port.toml`, `patches/`, `files/`, an optional `Containerfile` and
-  `scripts/build.sh`, and `README.md`, which says what the port changes
-  and why. Only ports are in `ports/`; what they share is beside it.
+  `scripts/build.sh`, `README.md`, which says what the port changes
+  and why, and `decisions.md`, once the owner has decided something
+  about the port alone. Only ports are in `ports/`; what they share is beside it.
   The directory leaves room for categories (`ports/x11/st`), which are
   not used: do not add one without being asked. `PORTS_DIR` names
   another directory of ports, with `base/` and `lib/` beside it. The
@@ -129,8 +130,8 @@ a port; read it first.
 - The network is used for two things only: the source, by `fetch`,
   `new`, and `rebase`; and Debian's packages, by `image`. `all` does
   both where they are not done. A port's image may also download what
-  Debian does not have, such as ghostty's Zig and its Zig packages,
-  on three conditions: each download is one file, pinned
+  Debian does not have, such as ghostty's Zig, its Zig packages, and
+  its themes, on three conditions: each download is one file, pinned
   by its SHA-256 in the `Containerfile`; it is verified before it is
   unpacked; and nothing of upstream runs while the network is on, so
   that no build file of upstream is read and no fetch of a package

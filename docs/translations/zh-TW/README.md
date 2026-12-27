@@ -38,6 +38,7 @@ registry 和 `scripts/make-ports.sh linux-ports/st` 中都這樣稱呼它，為�
 | `ports/NAME/Containerfile` | 這個 port 用來建置和執行的 container image，可省略：`build` 和 `runtime` 兩個 stage，都以 base image 為基礎 |
 | `ports/NAME/scripts/build.sh` | 這個 port 的 build recipe，可省略 |
 | `ports/NAME/README.md` | 這個 port 改了什麼，以及原因 |
+| `ports/NAME/decisions.md` | 只關於這個 port 的決定，連同考慮過的其他做法與理由；有決定時才有 |
 
 其餘是機制本身：
 
@@ -144,7 +145,8 @@ scripts/port.sh patch st     # branch "port"：先 patches/，再 files/
 `rebase` 和 `new`，它們也會抓取 commit；以及建置 image，也就是 `image`，
 它會下載 Debian 的套件；若某個 port 需要 Debian 沒有的東西，
 也會下載它：每次下載是一個檔案，以 `Containerfile` 中的 SHA-256 固定，
-並在解開之前驗證：ghostty 就是這樣下載 Zig 和 libghostty-vt 的 Zig 套件。伺服器允許以 hash 取得 commit 時，`fetch` 只抓取
+並在解開之前驗證：ghostty 就是這樣下載 Zig、libghostty-vt 的 Zig 套件
+和 Ghostty 的主題。伺服器允許以 hash 取得 commit 時，`fetch` 只抓取
 那一個 commit，否則抓取所有 branch 和 tag；它會驗證拿到的確實是那個
 commit，而且 SHA-256 與 `port.toml` 中的相同，只要有一項不成立，就不會留下
 `source/`。
