@@ -82,11 +82,6 @@ typedef struct {
 	char text[CELL_TEXT + 1];
 } Cursor;
 
-/* The theme: Ghostty's default colors, and its palette, which is
- * libghostty-vt's own default. */
-#define THEME_BACKGROUND 0x282c34
-#define THEME_FOREGROUND 0xffffff
-
 static struct {
 	float w, h;           /* the viewport */
 	Grid g;
@@ -190,7 +185,7 @@ settext(viewwire_v1_LayerProperties *props, char *text, int bold, int italic, in
 		return;
 	props->text.has_font = true;
 	strcpy(props->text.font.family, "monospace");
-	props->text.font.size = FONT_SIZE;
+	props->text.font.size = s.g.size;
 	props->text.font.weight = bold ? 700 : 0;
 	props->text.font.italic = italic;
 	props->text.cell_width = s.g.cw;
@@ -206,20 +201,21 @@ snap(float v, float ratio, int up)
 }
 
 Grid
-grid_for(float width, float height, const viewwire_v1_Capabilities *caps)
+grid_for(float width, float height, float size, const viewwire_v1_Capabilities *caps)
 {
 	const viewwire_v1_FontMetrics *mono = caps ? vw_font_metrics(caps, "monospace") : NULL;
 	float ratio = caps && caps->screen_pixels_per_logical_pixel > 0 ? caps->screen_pixels_per_logical_pixel : 1;
 	Grid g;
 
 	if (mono && mono->zero_advance > 0.2f && mono->line_height > 0.5f) {
-		g.cw = snap(mono->zero_advance * FONT_SIZE, ratio, 0);
-		g.ch = snap(mono->line_height * FONT_SIZE, ratio, 1);
+		g.cw = snap(mono->zero_advance * size, ratio, 0);
+		g.ch = snap(mono->line_height * size, ratio, 1);
 	} else {
 		/* What the common monospace fonts advance, as st assumes. */
-		g.cw = snap(0.6f * FONT_SIZE, ratio, 0);
-		g.ch = snap(1.2f * FONT_SIZE, ratio, 1);
+		g.cw = snap(0.6f * size, ratio, 0);
+		g.ch = snap(1.2f * size, ratio, 1);
 	}
+	g.size = size;
 	g.cols = (int)((width - 2 * BORDER) / g.cw);
 	g.rows = (int)((height - 2 * BORDER) / g.ch);
 	g.cols = g.cols < 1 ? 1 : g.cols > MAX_COLS ? MAX_COLS : g.cols;
@@ -227,14 +223,47 @@ grid_for(float width, float height, const viewwire_v1_Capabilities *caps)
 	return g;
 }
 
-void
-theme_apply(GhosttyTerminal terminal)
+static GhosttyColorRgb
+rgbof(uint32_t c)
 {
-	GhosttyColorRgb bg = { THEME_BACKGROUND >> 16, THEME_BACKGROUND >> 8 & 0xff, THEME_BACKGROUND & 0xff };
-	GhosttyColorRgb fg = { THEME_FOREGROUND >> 16, THEME_FOREGROUND >> 8 & 0xff, THEME_FOREGROUND & 0xff };
+	GhosttyColorRgb v = { c >> 16 & 0xff, c >> 8 & 0xff, c & 0xff };
 
+	return v;
+}
+
+void
+theme_apply(GhosttyTerminal terminal, const Theme *theme)
+{
+	static GhosttyColorRgb builtin[256];
+	static int known;
+	GhosttyColorRgb bg = rgbof(theme->background), fg = rgbof(theme->foreground);
+	GhosttyColorRgb cursor = rgbof(theme->cursor), palette[256];
+	int i;
+
+	/* libghostty-vt's own palette, before any theme replaced it. */
+	if (!known) {
+		ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_COLOR_PALETTE, NULL);
+		if (ghostty_terminal_get(terminal, GHOSTTY_TERMINAL_DATA_COLOR_PALETTE_DEFAULT, builtin) !=
+		    GHOSTTY_SUCCESS)
+			die("cannot read the terminal's palette\n");
+		known = 1;
+	}
 	ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_COLOR_BACKGROUND, &bg);
 	ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_COLOR_FOREGROUND, &fg);
+	/* A cursor of the foreground's color follows the foreground, as a
+	 * program sets it with OSC 10. */
+	ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_COLOR_CURSOR,
+	                     theme->cursor == theme->foreground ? NULL : &cursor);
+	memcpy(palette, builtin, sizeof(palette));
+	for (i = 0; theme->ansi && i < 16; i++)
+		palette[i] = rgbof(theme->ansi[i]);
+	ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_COLOR_PALETTE, palette);
+}
+
+void
+screen_recolor(void)
+{
+	s.redraw = 1;
 }
 
 /* Forgets the layers of a row, which the display removes with it. */
@@ -969,7 +998,7 @@ screen_setup(GhosttyTerminal terminal)
 	vw_set_layer(&conn, &set);
 
 	memset(&set, 0, sizeof(set));
-	s.sentrootbg = s.rootbg = THEME_BACKGROUND;
+	s.sentrootbg = s.rootbg = themes[0].background;
 	children[0] = s.contentid;
 	children[1] = s.cursorid;
 	set.id = s.rootid;
@@ -1000,7 +1029,7 @@ screen_resize(float width, float height, Grid g, int fixed)
 	vw_set_layer(&conn, &set);
 
 	if (g.cols == s.g.cols && g.rows == s.g.rows && g.cw == s.g.cw && g.ch == s.g.ch &&
-	    fixed == s.fixed)
+	    g.size == s.g.size && fixed == s.fixed)
 		return;
 
 	/* Every row is laid out anew. */

@@ -13,7 +13,8 @@
 # source, which files/ adds, is compiled in C against the static
 # library, with the ViewWire protocol in C beside it: lib/viewwire-c of
 # this repository, generated from the .proto file of the ViewWire that
-# the system is built with.
+# the system is built with; and lib/wireos-c, WireOS's system channel,
+# which the terminal's menu is set over.
 #
 # The front end is compiled a second time with AddressSanitizer and
 # UBSan, into asan/ of the build directory; nothing of that is
@@ -37,6 +38,10 @@ build=$(pwd)
     echo "ghostty: PORTS_LIB_DIR does not hold viewwire-c, the ViewWire protocol in C" >&2
     exit 1
 }
+[ -f "${PORTS_LIB_DIR:-}/wireos-c/wireos.c" ] || {
+    echo "ghostty: PORTS_LIB_DIR does not hold wireos-c, WireOS's system channel in C" >&2
+    exit 1
+}
 [ -f "${VIEWWIRE_PROTO_DIR:-}/viewwire/v1/viewwire.proto" ] || {
     echo "ghostty: ViewWire's .proto file was not found: set VIEWWIRE_DIR to a checkout of ViewWire" >&2
     exit 1
@@ -56,16 +61,19 @@ rm -rf "$build/vt"
         -Dlib-version-string=1.1.0 -Dversion-string=1.4.1
 )
 
-# Copies the protocol library and the front end into the directory $1,
+# Copies the libraries and the front end into the directory $1,
 # and compiles them there with the flags $2 for the compiler and $3 for
 # the linker. The tests of both are run.
 compile() {
     rm -rf "$1"
-    mkdir -p "$1/viewwire-c" "$1/wireos"
+    mkdir -p "$1/viewwire-c" "$1/wireos-c" "$1/wireos"
     cp "$PORTS_LIB_DIR"/viewwire-c/* "$1/viewwire-c"
+    cp "$PORTS_LIB_DIR"/wireos-c/* "$1/wireos-c"
     cp "$source"/wireos/* "$1/wireos"
     make -C "$1/viewwire-c" PROTO="$VIEWWIRE_PROTO_DIR" CFLAGS="$2" LDFLAGS="$3" check
-    make -C "$1/wireos" VT="$build/vt" VIEWWIRE=../viewwire-c CFLAGS="$2" LDFLAGS="$3" check
+    make -C "$1/wireos-c" CFLAGS="$2" LDFLAGS="$3" check
+    make -C "$1/wireos" VT="$build/vt" VIEWWIRE=../viewwire-c WIREOS=../wireos-c \
+        CFLAGS="$2" LDFLAGS="$3" check
 }
 
 # As Debian compiles: the terminal reads what any program writes to it.

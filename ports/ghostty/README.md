@@ -91,7 +91,7 @@ root        the viewport, in the background color; it has keyboard focus
   Spaces in the default background have no layer.
 - **The cell is the display's font's**: the `monospace` metrics of the
   display's `Capabilities`, the advance of `0` and the line height, at
-  15 logical pixels, the advance rounded to the screen's pixels and
+  the font size, 15 logical pixels unless the menu changed it, the advance rounded to the screen's pixels and
   the line height rounded up to them. With ViewWire's web display and
   Noto Mono, whose metrics it gives as an advance of 0.600 em and a
   line of 1.170 em, that is 9 by 18. A display that sends no
@@ -111,10 +111,10 @@ root        the viewport, in the background color; it has keyboard focus
   moves, as Ghostty's does while one types; that animation is 54 of the
   150 bytes a typed character costs, against 96 for st, whose cursor
   does not blink.
-- **Colors.** The theme is Ghostty's default: background `#282c34`,
-  foreground `#ffffff`, and libghostty-vt's palette. A change of a
-  color by a program changes the colors of the layers, and no text is
-  sent again.
+- **Colors.** The theme is Ghostty's default at first: background
+  `#282c34`, foreground `#ffffff`, and libghostty-vt's palette. A
+  change of a color, by a program or by the menu, changes the colors
+  of the layers, and no text is sent again.
 - **Bounds.** The grid is at most 300 by 120 cells. `content` is put
   back at the origin before it has moved 400,000 pixels, and the rows
   off screen are dropped if there are ever 40,000 layers, the limit
@@ -147,6 +147,35 @@ Ctrl+I, and Ctrl+M are `CSI 91;5u`, `CSI 105;5u`, and `CSI 109;5u`, not
 `;6u`, as Kitty encodes them, so that a program can tell them apart.
 Escape, Tab, and Enter are the keys for those.
 
+## The menu
+
+WireOS gives the Terminal the permission `menu`, and so a system
+channel on descriptor 3, which the port speaks with
+[`lib/wireos-c`](../../lib/wireos-c/README.md). It sets the app's menu
+as data, and WireOS's system UI draws it when the user taps the menu
+button of the bar; the port draws no settings of its own. When the user
+picks an item, the launcher service tells the port which, and the port
+sends the menu again as it is then. Started without a system channel,
+as by `tests/run-image.sh`, it has no menu, and the shortcuts below
+still work.
+
+- **Font Size**: Larger and Smaller, by one logical pixel from 8 to 32,
+  and Default, 15. The heading says the size. The cell is worked out
+  again from the display's metrics, the screen is drawn anew at the new
+  grid, and the shell is told the new size, as when the viewport
+  changes. Ctrl+= and Ctrl++, Ctrl+-, and Ctrl+0 do the same, as in
+  Ghostty, and are not sent to the shell; so Ctrl+- does not send
+  `^_` either. ViewWire's web display keeps the browser from zooming
+  on them while an app has the keyboard focus.
+- **Theme**: Ghostty's default, Dracula, Nord, Solarized Dark, and
+  Solarized Light, one at a time. A theme sets the terminal's default
+  background, foreground, cursor, and the first 16 colors of the
+  palette, and keeps the 240 after them; what a program set with OSC 4,
+  10, 11, or 12 stays. The layers get their new colors and no text.
+
+Nothing is kept: the home is a tmpfs, so the next Terminal starts at
+15 with Ghostty's theme (WireOS's open question 9).
+
 ## What is missing
 
 | | |
@@ -155,8 +184,9 @@ Escape, Tab, and Enter are the keys for those.
 | Selection and the clipboard | The protocol has no clipboard. OSC 52 is ignored |
 | Title and bell | The protocol has neither: OSC 0 and 2 and `BEL` do nothing |
 | Images | The Kitty graphics protocol, which libghostty-vt decodes, is not drawn |
-| Fonts | One family, `monospace`, the display's, at one size; no ligatures |
-| Themes | One, built in. Ghostty's theme files are `key = value` lines that a front end could read, `palette = N=#rrggbb` among them, given to libghostty-vt as its default colors |
+| Fonts | One family, `monospace`, the display's; no ligatures |
+| Themes | Five, built in. Ghostty's theme files are `key = value` lines that a front end could read, `palette = N=#rrggbb` among them, given to libghostty-vt as its default colors |
+| Settings that last | The menu's font size and theme are lost when the Terminal closes |
 | IME and composition | What `KeyEvent.text` carries is entered; there is no preedit |
 | Focus | Mode 1004 never reports: the app is not told when it loses focus |
 

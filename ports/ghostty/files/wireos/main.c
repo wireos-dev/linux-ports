@@ -52,6 +52,11 @@ static Grid grid;
 static float vw, vh;           /* the viewport */
 static viewwire_v1_Capabilities caps;
 static int hascaps;
+/* The system channel, if the app was given one, and the settings that
+ * its menu sets. */
+static ws_channel sys;
+static int hassys;
+static Settings settings;
 
 /* Bytes waiting for the PTY to take them. */
 static uint8_t *ptyout;
@@ -166,6 +171,8 @@ spawn(void)
 		 * takes the place of. */
 		if (conn.fd > 2)
 			close(conn.fd);
+		if (hassys)
+			close(sys.fd);
 		setsid();
 		ioctl(slave, TIOCSCTTY, 0);
 		ioctl(slave, TIOCSWINSZ, &ws);
@@ -237,11 +244,12 @@ static void
 resize(void)
 {
 	struct winsize ws = { 0 };
-	Grid g = grid_for(vw, vh, hascaps ? &caps : NULL);
+	Grid g = grid_for(vw, vh, settings.font_size, hascaps ? &caps : NULL);
 	int fixed = hascaps && vw_has_feature(&caps, "fixed-pitch-text");
 
 	screen_resize(vw, vh, g, fixed);
-	if (g.cols == grid.cols && g.rows == grid.rows && g.cw == grid.cw && g.ch == grid.ch)
+	if (g.cols == grid.cols && g.rows == grid.rows && g.cw == grid.cw && g.ch == grid.ch &&
+	    g.size == grid.size)
 		return;
 	grid = g;
 	ghostty_terminal_resize(term, (uint16_t)g.cols, (uint16_t)g.rows, (uint32_t)(g.cw + 0.5f),
@@ -299,6 +307,48 @@ on_render_hold(GhosttyTerminal t, void *userdata, bool on)
 	held = on;
 }
 
+/* --- The settings --- */
+
+/* Applies what changed in the settings; returns whether anything did. */
+static int
+changed(int what)
+{
+	if (what & CHANGED_FONT)
+		resize();
+	if (what & CHANGED_THEME) {
+		/* Colors only: every row is compared, and what is sent is
+		 * the colors that changed, not the text. */
+		theme_apply(term, &themes[settings.theme]);
+		screen_recolor();
+	}
+	if (what && hassys)
+		settings_menu(&sys, &settings);
+	return what != CHANGED_NOTHING;
+}
+
+/* Reads the system channel and handles its events; returns whether
+ * any changed what is drawn. */
+static int
+system_receive(void)
+{
+	ws_event event;
+	int got = 0, state;
+
+	state = ws_read(&sys);
+	while (ws_next_event(&sys, &event)) {
+		if (!strcmp(event.method, "menu.picked"))
+			got |= changed(settings_pick(&settings, event.id));
+	}
+	if (state != 1) {
+		/* The service is gone, or said what it does not say: the
+		 * terminal goes on without a menu. */
+		hassys = 0;
+		close(sys.fd);
+		ws_free(&sys);
+	}
+	return got;
+}
+
 /* --- The display's events --- */
 
 /* Returns whether the event may have changed what is to be drawn. */
@@ -307,6 +357,7 @@ handle(const viewwire_v1_DisplayToApp *event)
 {
 	uint8_t buf[256];
 	size_t n;
+	int what;
 
 	switch (event->which_body) {
 	case viewwire_v1_DisplayToApp_viewport_tag:
@@ -323,6 +374,8 @@ handle(const viewwire_v1_DisplayToApp *event)
 			resize();
 		return 1;
 	case viewwire_v1_DisplayToApp_key_tag:
+		if (settings_shortcut(&settings, &event->body.key, &what))
+			return changed(what);
 		n = key_encode(term, &event->body.key, buf, sizeof(buf));
 		if (n)
 			pty_send(buf, n);
@@ -379,7 +432,7 @@ setup(void)
 	ghostty_terminal_set(term, GHOSTTY_TERMINAL_OPT_SIZE, (const void *)on_size);
 	ghostty_terminal_set(term, GHOSTTY_TERMINAL_OPT_XTVERSION, (const void *)on_xtversion);
 	ghostty_terminal_set(term, GHOSTTY_TERMINAL_OPT_RENDER_HOLD, (const void *)on_render_hold);
-	theme_apply(term);
+	theme_apply(term, &themes[settings.theme]);
 	/* The cursor blinks until a program says otherwise, as Ghostty's
 	 * does when cursor-style-blink is not set. */
 	blinking.mode = GHOSTTY_MODE_CURSOR_BLINKING;
@@ -391,7 +444,7 @@ static void
 run(void)
 {
 	viewwire_v1_DisplayToApp event;
-	struct pollfd fds[2];
+	struct pollfd fds[3];
 	struct timespec now, trigger = { 0, 0 };
 	int state, drawing = 0, timeout = -1, xev, input;
 
@@ -426,17 +479,28 @@ run(void)
 	resize();
 	spawn();
 	screen_draw(term, 1);
+	if (hassys)
+		settings_menu(&sys, &settings);
 
 	for (;;) {
 		vw_commit(&conn);
 		if (vw_flush(&conn) < 0)
 			finish();
 		pty_flush();
+		if (hassys && ws_flush(&sys) < 0) {
+			hassys = 0;
+			close(sys.fd);
+			ws_free(&sys);
+		}
 		fds[0].fd = conn.fd;
 		fds[0].events = POLLIN | (vw_pending(&conn) ? POLLOUT : 0);
 		fds[1].fd = ptyfd;
 		fds[1].events = POLLIN | (ptylen ? POLLOUT : 0);
-		if (poll(fds, 2, timeout) < 0) {
+		/* A negative descriptor is not polled. */
+		fds[2].fd = hassys ? sys.fd : -1;
+		fds[2].events = POLLIN | (hassys && ws_pending(&sys) ? POLLOUT : 0);
+		fds[2].revents = 0;
+		if (poll(fds, 3, timeout) < 0) {
 			if (errno != EINTR)
 				die("poll failed: %s\n", strerror(errno));
 			reap();
@@ -452,6 +516,8 @@ run(void)
 			xev = receive();
 		if ((fds[0].revents & POLLOUT) && vw_flush(&conn) < 0)
 			finish();
+		if (hassys && (fds[2].revents & (POLLIN | POLLHUP | POLLERR)))
+			xev |= system_receive();
 
 		/* As st does: wait a little for more, so that what arrives
 		 * together is drawn once, but never longer than MAX_LATENCY. */
@@ -518,6 +584,11 @@ main(int argc, char *argv[])
 	}
 
 	vw_init(&conn, STDIN_FILENO);
+	/* Descriptor 3 is the system channel when WireOS gave the app a
+	 * permission; otherwise it is closed, or something else of the
+	 * program that started this one, and is left alone. */
+	settings = settings_default();
+	hassys = ws_open(&sys, WS_DESCRIPTOR) == 0;
 	run();
 	return 0;
 }

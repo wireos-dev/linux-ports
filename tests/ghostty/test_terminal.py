@@ -462,6 +462,117 @@ def test_the_cursor_takes_the_shape_a_program_asks_for(t):
         raise AssertionError("the cursor stayed hidden")
 
 
+def menu_of(t):
+    """The next menu.set the app sends, answered as the launcher service
+    answers it: {group label: [(id, label, checked, enabled)]}."""
+    request = t.system_receive()
+    equal((request["jsonrpc"], request["method"]), ("2.0", "menu.set"))
+    t.system_send({"jsonrpc": "2.0", "id": request["id"], "result": {}})
+    return {
+        group["label"]: [(i["id"], i["label"], i["checked"], i["enabled"]) for i in group["items"]]
+        for group in request["params"]["items"]
+    }
+
+
+def pick(t, item):
+    t.system_send({"jsonrpc": "2.0", "method": "menu.picked", "params": {"id": item}})
+
+
+def font_of(t):
+    """The font size of the text drawn, and the cell it is drawn in."""
+    sizes = {run.font_size for run in t.runs() if run.text}
+    if len(sizes) != 1:
+        raise AssertionError(f"text of sizes {sizes}")
+    return sizes.pop()
+
+
+def test_the_menu_sets_the_font_size_and_resizes_the_terminal_system(t):
+    menu = menu_of(t)
+    equal(list(menu), ["Font Size: 15", "Theme"])
+    equal(menu["Font Size: 15"], [
+        ("font.larger", "Larger", False, True),
+        ("font.smaller", "Smaller", False, True),
+        ("font.default", "Default", False, False),
+    ])
+    t.wait_text(PROMPT)
+    t.line("stty size")
+    t.wait_text("24 80")
+    # Larger twice: 17 logical pixels, a cell of 10.24 by 19.79,
+    # rounded to half pixels, and a grid of fewer cells.
+    pick(t, "font.larger")
+    equal(list(menu_of(t))[0], "Font Size: 16")
+    pick(t, "font.larger")
+    menu = menu_of(t)
+    equal(menu["Font Size: 17"][2], ("font.default", "Default", False, True))
+    t.cell = (10.0, 20.0)
+    t.settle(0.3)
+    t.line("clear; stty size")
+    t.wait_text("21 72")
+    equal(font_of(t), 17.0)
+    row = t.scene.layers[t.scene.layers[t.scene.layers[t.scene.root].children[0]].children[0]]
+    equal(row.frame[3], 20.0)
+    # Ctrl+- and Ctrl+0 too, and the shell is sent neither.
+    t.key("-", code="Minus", control=True)
+    equal(list(menu_of(t))[0], "Font Size: 16")
+    t.key("0", code="Digit0", control=True)
+    equal(list(menu_of(t))[0], "Font Size: 15")
+    t.cell = CELL
+    t.settle(0.3)
+    t.line("clear; stty size")
+    t.wait_text("24 80")
+    equal(font_of(t), 15.0)
+    # An item it does not have changes nothing, and sends no menu.
+    pick(t, "font.nonsense")
+    t.key("=", code="Equal", control=True)
+    equal(list(menu_of(t))[0], "Font Size: 16")
+
+
+def test_a_theme_changes_the_colors_and_no_text_system(t):
+    menu = menu_of(t)
+    equal([item[1] for item in menu["Theme"]],
+          ["Ghostty", "Dracula", "Nord", "Solarized Dark", "Solarized Light"])
+    equal([item[2] for item in menu["Theme"]], [True, False, False, False, False])
+    t.wait_text(PROMPT)
+    t.line(r"printf '\033[31mred\033[0m plain\n'")
+    t.wait_text("red plain")
+    t.settle()
+    texts = len(t.scene.texts_set)
+    pick(t, "theme.dracula")
+    menu = menu_of(t)
+    equal([item[2] for item in menu["Theme"]], [False, True, False, False, False])
+    t.settle(0.3)
+    equal(display.rgb(t.scene.layers[t.scene.root].background), "282a36")
+    equal(run_at(t, "red").fg, "ff5555")
+    equal(run_at(t, "plain").fg, "f8f8f2")
+    # The colors changed, and no layer was sent its text again.
+    equal(t.scene.texts_set[texts:], [])
+    # A light theme; the same theme again changes nothing.
+    pick(t, "theme.solarized-light")
+    menu_of(t)
+    t.settle(0.3)
+    equal(display.rgb(t.scene.layers[t.scene.root].background), "fdf6e3")
+    equal(run_at(t, "plain").fg, "657b83")
+    equal(t.scene.texts_set[texts:], [])
+    before = len(t.sizes)
+    pick(t, "theme.solarized-light")
+    t.settle(0.3)
+    equal(len(t.sizes), before)
+    # A program's color still wins over the theme's, as with OSC 4.
+    t.line(r"printf '\033]4;1;#102030\007'")
+    t.settle(0.3)
+    equal(run_at(t, "red").fg, "102030")
+
+
+def test_without_a_system_channel_there_is_no_menu_and_ctrl_plus_still_works(t):
+    t.wait_text(PROMPT)
+    t.key("=", code="Equal", control=True)
+    t.cell = (9.5, 19.0)
+    t.settle(0.3)
+    equal(font_of(t), 16.0)
+    t.line("clear; stty size")
+    t.wait_text("22 75")
+
+
 def test_the_home_is_writable_and_nothing_else_is(t):
     t.wait_text(PROMPT)
     t.line("pwd; echo data > file && cat file; echo $TMPDIR; mktemp")
@@ -598,7 +709,7 @@ def main():
         terminal = display.Terminal(
             protocol, run_image, arguments.image, log, program=arguments.program,
             capabilities=None if plain else capabilities(protocol),
-            cell=(9, 18) if plain else CELL, animations=True,
+            cell=(9, 18) if plain else CELL, animations=True, system=name.endswith("_system"),
         )
         if arguments.record:
             terminal.record = open(os.path.join(arguments.record, name + ".bin"), "wb")

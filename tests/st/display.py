@@ -12,6 +12,7 @@ Google's protobuf for Python, with classes that protoc generates from
 ViewWire's .proto file when the tests start.
 """
 
+import json
 import math
 import os
 import select
@@ -102,6 +103,9 @@ class Scene:
         self.focus = 0
         # Whether the app may animate, as ghostty's cursor does.
         self.animations = animations
+        # Each text a layer was given, in order: what a change of colors
+        # alone must not add to.
+        self.texts_set = []
 
     def apply(self, transaction):
         for operation in transaction.operations:
@@ -189,6 +193,7 @@ class Scene:
                 raise Invalid("a font weight above 1000")
             if not 0 <= _number(text.cell_width, "cell width") <= 1024:
                 raise Invalid("a cell width out of range")
+            self.texts_set.append(text.content)
             layer.text = text.content
             layer.font = (family, text.font.size, text.font.weight, text.font.italic)
             layer.cell_width = text.cell_width
@@ -273,6 +278,7 @@ class Run:
         self.bg = rgb(layer.background) if layer.background and layer.background[3] else None
         self.bold = layer.font[2] >= 700
         self.italic = layer.font[3]
+        self.font_size = layer.font[1]
         self.height = layer.frame[3]
 
     def __repr__(self):
@@ -283,7 +289,7 @@ class Terminal:
     """The port st, started in its image, and the display it talks to."""
 
     def __init__(self, protocol, run_image, image, log, width=724, height=436, program=None,
-                 capabilities=None, cell=(9, 18), animations=False):
+                 capabilities=None, cell=(9, 18), animations=False, system=False):
         self.pb = protocol
         self.scene = Scene(animations)
         # A cell, in logical pixels: without capabilities, 0.6 by 1.2 em.
@@ -297,10 +303,22 @@ class Terminal:
         if program:
             env["IMAGE_REPLACE_PROGRAM"] = program
         self.log = open(log, "wb")
+        command = [run_image, image]
+        stdout = self.log
+        # WireOS's system channel, as the launcher service gives it to an
+        # app with a permission: a second socket, which a shell makes
+        # descriptor 3, putting standard output back on standard error.
+        self.system = None
+        self.system_buffer = b""
+        if system:
+            self.system, stdout = socket.socketpair(socket.AF_UNIX, socket.SOCK_STREAM)
+            command = ["/bin/sh", "-c", 'exec "$@" 3<&1 1>&2', "sh"] + command
         self.process = subprocess.Popen(
-            [run_image, image], stdin=theirs, stdout=self.log, stderr=self.log, env=env, close_fds=True
+            command, stdin=theirs, stdout=stdout, stderr=self.log, env=env, close_fds=True
         )
         theirs.close()
+        if system:
+            stdout.close()
         ours.setblocking(False)
         self.socket = ours
         self.viewport(width, height)
@@ -360,6 +378,36 @@ class Terminal:
 
     def line(self, text):
         self.type(text + "\n")
+
+    # -- the system channel, if there is one --
+
+    def system_send(self, message):
+        """Sends a JSON-RPC message to the app, as the launcher service."""
+        body = json.dumps(message).encode()
+        self.system.sendall(struct.pack("<I", len(body)) + body)
+
+    def system_receive(self, timeout=10.0):
+        """The next JSON-RPC message the app sent on the system channel,
+        while what it sends the display is applied."""
+        deadline = time.monotonic() + timeout
+        while True:
+            if len(self.system_buffer) >= 4:
+                (length,) = struct.unpack_from("<I", self.system_buffer)
+                if length > 64 * 1024:
+                    raise Invalid(f"a message of {length} bytes on the system channel")
+                if len(self.system_buffer) >= 4 + length:
+                    body = self.system_buffer[4 : 4 + length]
+                    self.system_buffer = self.system_buffer[4 + length :]
+                    return json.loads(body)
+            if time.monotonic() > deadline:
+                raise AssertionError("nothing on the system channel")
+            self.pump(0.01)
+            ready, _, _ = select.select([self.system], [], [], 0.01)
+            if ready:
+                data = self.system.recv(1 << 16)
+                if not data:
+                    raise AssertionError("the app closed the system channel")
+                self.system_buffer += data
 
     # -- what the app sends --
 
@@ -497,6 +545,8 @@ class Terminal:
         """Closes the display's end, and returns the app's exit status."""
         try:
             self.socket.close()
+            if self.system:
+                self.system.close()
         except OSError:
             pass
         try:
