@@ -192,12 +192,17 @@ settings_menu(ws_channel *ch, const Settings *settings)
 	sizes[0].id = "font.larger";
 	sizes[0].label = "Larger";
 	sizes[0].enabled = settings->font_size < FONT_MAX;
+	/* Picked by the service with Ctrl, or Cmd on a Mac, as in Ghostty. */
+	sizes[0].shortcuts[0] = "=";
+	sizes[0].shortcuts[1] = "+";
 	sizes[1].id = "font.smaller";
 	sizes[1].label = "Smaller";
 	sizes[1].enabled = settings->font_size > FONT_MIN;
+	sizes[1].shortcuts[0] = "-";
 	sizes[2].id = "font.default";
 	sizes[2].label = "Default";
 	sizes[2].enabled = settings->font_size != FONT_DEFAULT;
+	sizes[2].shortcuts[0] = "0";
 
 	/* Ghostty's default, and the popular themes the image has. */
 	memset(looks, 0, sizeof(looks));

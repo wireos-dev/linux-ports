@@ -375,7 +375,9 @@ handle(const viewwire_v1_DisplayToApp *event)
 			resize();
 		return 1;
 	case viewwire_v1_DisplayToApp_key_tag:
-		if (settings_shortcut(&settings, &event->body.key, &what))
+		/* With a system channel the service takes the shortcuts of
+		 * the menu, with the modifier of the display's platform. */
+		if (!hassys && settings_shortcut(&settings, &event->body.key, &what))
 			return changed(what);
 		n = key_encode(term, &event->body.key, buf, sizeof(buf));
 		if (n) {

@@ -608,12 +608,13 @@ def test_the_cursor_takes_the_shape_a_program_asks_for(t):
 
 def menu_of(t):
     """The next menu.set the app sends, answered as the launcher service
-    answers it: {group label: [(id, label, checked, enabled)]}."""
+    answers it: {group label: [(id, label, checked, enabled, shortcuts)]}."""
     request = t.system_receive()
     equal((request["jsonrpc"], request["method"]), ("2.0", "menu.set"))
     t.system_send({"jsonrpc": "2.0", "id": request["id"], "result": {}})
     return {
-        group["label"]: [(i["id"], i["label"], i["checked"], i["enabled"]) for i in group["items"]]
+        group["label"]: [(i["id"], i["label"], i["checked"], i["enabled"], tuple(i.get("shortcuts", [])))
+                         for i in group["items"]]
         for group in request["params"]["items"]
     }
 
@@ -654,9 +655,9 @@ def test_the_menu_sets_the_font_size_and_resizes_the_terminal_system(t):
     menu = menu_of(t)
     equal(list(menu), ["Font Size: 15", "Theme: Ghostty", f"All Themes: 1 of {len(THEMES) + 1}"])
     equal(menu["Font Size: 15"], [
-        ("font.larger", "Larger", False, True),
-        ("font.smaller", "Smaller", False, True),
-        ("font.default", "Default", False, False),
+        ("font.larger", "Larger", False, True, ("=", "+")),
+        ("font.smaller", "Smaller", False, True, ("-",)),
+        ("font.default", "Default", False, False, ("0",)),
     ])
     t.wait_text(PROMPT)
     t.line("stty size")
@@ -667,7 +668,7 @@ def test_the_menu_sets_the_font_size_and_resizes_the_terminal_system(t):
     equal(list(menu_of(t))[0], "Font Size: 16")
     pick(t, "font.larger")
     menu = menu_of(t)
-    equal(menu["Font Size: 17"][2], ("font.default", "Default", False, True))
+    equal(menu["Font Size: 17"][2], ("font.default", "Default", False, True, ("0",)))
     t.cell = (10.0, 20.0)
     t.settle(0.3)
     t.line("clear; stty size")
@@ -675,10 +676,13 @@ def test_the_menu_sets_the_font_size_and_resizes_the_terminal_system(t):
     equal(font_of(t), 17.0)
     row = t.scene.layers[t.scene.layers[t.scene.layers[t.scene.root].children[0]].children[0]]
     equal(row.frame[3], 20.0)
-    # Ctrl+- and Ctrl+0 too, and the shell is sent neither.
+    # Smaller and Default too. With a system channel, the service
+    # takes the shortcuts: Ctrl+- reaches the port as a key, and changes
+    # nothing, as a key on a Mac would.
     t.key("-", code="Minus", control=True)
+    pick(t, "font.smaller")
     equal(list(menu_of(t))[0], "Font Size: 16")
-    t.key("0", code="Digit0", control=True)
+    pick(t, "font.default")
     equal(list(menu_of(t))[0], "Font Size: 15")
     t.cell = CELL
     t.settle(0.3)
@@ -687,7 +691,7 @@ def test_the_menu_sets_the_font_size_and_resizes_the_terminal_system(t):
     equal(font_of(t), 15.0)
     # An item it does not have changes nothing, and sends no menu.
     pick(t, "font.nonsense")
-    t.key("=", code="Equal", control=True)
+    pick(t, "font.larger")
     equal(list(menu_of(t))[0], "Font Size: 16")
 
 

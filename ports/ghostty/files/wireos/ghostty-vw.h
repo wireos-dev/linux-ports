@@ -148,9 +148,12 @@ Settings settings_default(void);
 /* Picks the menu item id, returning what changed. */
 int settings_pick(Settings *settings, const char *id);
 /*
- * Takes Ghostty's shortcuts for the font size, Ctrl with =, +, -, or 0:
+ * Takes Ghostty's shortcuts for the font size, Ctrl with =, +, -, or 0,
+ * for a terminal started without a system channel, which has no menu:
  * returns 1 if the key is one, whether it is pressed or let go, and the
- * shell is not to be sent it; *changed says what changed.
+ * shell is not to be sent it; *changed says what changed. With a system
+ * channel, the menu's items have them, and the launcher service picks
+ * the items with Ctrl, or Cmd on a Mac.
  */
 int settings_shortcut(Settings *settings, const viewwire_v1_KeyEvent *event, int *changed);
 /* Sends the menu of the settings as they are. */

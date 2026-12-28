@@ -220,17 +220,22 @@ as data, and WireOS's system UI draws it when the user taps the menu
 button of the bar; the port draws no settings of its own. When the user
 picks an item, the launcher service tells the port which, and the port
 sends the menu again as it is then. Started without a system channel,
-as by `tests/run-image.sh`, it has no menu, and the shortcuts below
-still work.
+as by `tests/run-image.sh`, it has no menu, and takes the shortcuts
+below itself, with Ctrl.
 
 - **Font Size**: Larger and Smaller, by one logical pixel from 8 to 32,
   and Default, 15. The heading says the size. The cell is worked out
   again from the display's metrics, the screen is drawn anew at the new
   grid, and the shell is told the new size, as when the viewport
-  changes. Ctrl+= and Ctrl++, Ctrl+-, and Ctrl+0 do the same, as in
-  Ghostty, and are not sent to the shell; so Ctrl+- does not send
-  `^_` either. ViewWire's web display keeps the browser from zooming
-  on them while an app has the keyboard focus.
+  changes. The items have the shortcuts `=` and `+`, `-`, and `0`,
+  which the launcher service picks them with when they are pressed
+  with the modifier of the display's platform
+  ([WireOS's design decision 25](https://github.com/wireos-dev/wireos/blob/main/docs/design-decisions.md#25-a-shortcut-is-a-key-of-a-menu-item-and-the-display-names-its-modifier)):
+  Ctrl+= and Ctrl++, Ctrl+-, and Ctrl+0, as in Ghostty, and on a Mac
+  Cmd+= and so on, as in Ghostty for macOS. The key is not sent to the
+  shell, so Ctrl+- does not send `^_` either, except on a Mac, where
+  Control is the shell's. ViewWire's web display keeps the browser
+  from zooming on them.
 - **Theme**: Ghostty's themes, the 1,243 files of
   iTerm2-Color-Schemes that Ghostty ships, in
   `/usr/share/ghostty/themes`, and Ghostty's default colors, which are

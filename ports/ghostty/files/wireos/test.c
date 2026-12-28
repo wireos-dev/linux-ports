@@ -318,9 +318,14 @@ test_the_menu_is_sent_as_the_settings_are(void)
 	buf[len < sizeof(buf) ? len : 0] = '\0';
 	CHECK(strstr(buf, "\"method\":\"menu.set\"") != NULL);
 	CHECK(strstr(buf, "{\"label\":\"Font Size: 15\",\"radio\":false,") != NULL);
-	/* At the default size, Default cannot be picked. */
-	CHECK(strstr(buf, "{\"id\":\"font.default\",\"label\":\"Default\",\"checked\":false,\"enabled\":false}") !=
-	      NULL);
+	/* At the default size, Default cannot be picked; each has its
+	 * shortcuts, which the service picks it with. */
+	CHECK(strstr(buf, "{\"id\":\"font.default\",\"label\":\"Default\",\"checked\":false,\"enabled\":false,"
+	                  "\"shortcuts\":[\"0\"]}") != NULL);
+	CHECK(strstr(buf, "\"label\":\"Larger\",\"checked\":false,\"enabled\":true,\"shortcuts\":[\"=\",\"+\"]}") != NULL);
+	CHECK(strstr(buf, "\"label\":\"Smaller\",\"checked\":false,\"enabled\":true,\"shortcuts\":[\"-\"]}") != NULL);
+	/* A theme has none. */
+	CHECK(strstr(buf, "{\"id\":\"theme.4\",\"label\":\"Nord\",\"checked\":true,\"enabled\":true}") != NULL);
 	/* The theme's name in the heading, the popular ones the directory
 	 * has, and the steps, each naming the theme it goes to. */
 	CHECK(strstr(buf, "{\"label\":\"Theme: Nord\",\"radio\":true,") != NULL);
