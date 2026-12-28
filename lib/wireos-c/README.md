@@ -32,10 +32,10 @@ port compiles with `-I` of that directory and links `libwireos.a`.
 ws_channel sys;
 ws_event event;
 static const ws_entry sizes[] = {
-	{ "font.larger", "Larger", 0, 1, 0, NULL, 0 },
-	{ "font.smaller", "Smaller", 0, 1, 0, NULL, 0 },
+	{ "font.larger", "Larger", 0, 1, 0, NULL, 0, { "=", "+" } },
+	{ "font.smaller", "Smaller", 0, 1, 0, NULL, 0, { "-" } },
 };
-const ws_entry menu[] = { { NULL, "Font Size", 0, 0, 0, sizes, 2 } };
+const ws_entry menu[] = { { NULL, "Font Size", 0, 0, 0, sizes, 2, { NULL } } };
 
 if (ws_open(&sys, WS_DESCRIPTOR) == 0)      /* else: no system channel */
 	ws_menu_set(&sys, menu, 1);

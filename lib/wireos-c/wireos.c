@@ -190,7 +190,18 @@ putitem(Text *t, const ws_entry *e)
 	puts_(t, ",\"label\":");
 	putstr(t, e->label);
 	puts_(t, e->checked ? ",\"checked\":true" : ",\"checked\":false");
-	puts_(t, e->enabled ? ",\"enabled\":true}" : ",\"enabled\":false}");
+	puts_(t, e->enabled ? ",\"enabled\":true" : ",\"enabled\":false");
+	if (e->shortcuts[0]) {
+		size_t i;
+		puts_(t, ",\"shortcuts\":[");
+		for (i = 0; i < WS_MAX_SHORTCUTS && e->shortcuts[i]; i++) {
+			if (i)
+				puts_(t, ",");
+			putstr(t, e->shortcuts[i]);
+		}
+		puts_(t, "]");
+	}
+	puts_(t, "}");
 }
 
 static int

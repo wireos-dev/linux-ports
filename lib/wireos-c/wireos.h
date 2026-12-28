@@ -97,6 +97,8 @@ size_t ws_pending(const ws_channel *ch);
  * An entry of a menu: an item, with an id, or a group, with items and
  * no id. The strings are read when the menu is sent and not after.
  */
+#define WS_MAX_SHORTCUTS 4
+
 typedef struct ws_entry {
 	const char *id;           /* NULL for a group */
 	const char *label;
@@ -104,6 +106,14 @@ typedef struct ws_entry {
 	int radio;                /* of a group */
 	const struct ws_entry *items;
 	size_t nitems;
+	/*
+	 * The keys of an item's shortcuts, up to the first NULL: each one
+	 * character, such as "=" or "+", which picks the item when pressed
+	 * with the modifier of the platform's shortcuts, Command on a Mac
+	 * and Control elsewhere. The service picks it, and the key does not
+	 * reach the app.
+	 */
+	const char *shortcuts[WS_MAX_SHORTCUTS];
 } ws_entry;
 
 /*

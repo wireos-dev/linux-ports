@@ -103,16 +103,16 @@ static void
 test_a_menu_is_sent_as_menu_set(void)
 {
 	static const ws_entry sizes[] = {
-		{ "font.larger", "Larger", 0, 1, 0, NULL, 0 },
-		{ "font.default", "Default", 0, 0, 0, NULL, 0 },
+		{ "font.larger", "Larger", 0, 1, 0, NULL, 0, { "=", "+" } },
+		{ "font.default", "Default", 0, 0, 0, NULL, 0, { NULL } },
 	};
 	static const ws_entry themes[] = {
-		{ "theme.ghostty", "Ghostty", 1, 1, 0, NULL, 0 },
+		{ "theme.ghostty", "Ghostty", 1, 1, 0, NULL, 0, { NULL } },
 	};
 	const ws_entry menu[] = {
-		{ NULL, "Font Size", 0, 0, 0, sizes, 2 },
-		{ NULL, "Theme", 0, 0, 1, themes, 1 },
-		{ "x", "a \"b\" \\ \n\x1f é", 0, 1, 0, NULL, 0 },
+		{ NULL, "Font Size", 0, 0, 0, sizes, 2, { NULL } },
+		{ NULL, "Theme", 0, 0, 1, themes, 1, { NULL } },
+		{ "x", "a \"b\" \\ \n\x1f é", 0, 1, 0, NULL, 0, { NULL } },
 	};
 	char buf[4096];
 
@@ -123,7 +123,8 @@ test_a_menu_is_sent_as_menu_set(void)
 	CHECK(!strcmp(buf,
 	              "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"menu.set\",\"params\":{\"items\":["
 	              "{\"label\":\"Font Size\",\"radio\":false,\"items\":["
-	              "{\"id\":\"font.larger\",\"label\":\"Larger\",\"checked\":false,\"enabled\":true},"
+	              "{\"id\":\"font.larger\",\"label\":\"Larger\",\"checked\":false,\"enabled\":true,"
+	              "\"shortcuts\":[\"=\",\"+\"]},"
 	              "{\"id\":\"font.default\",\"label\":\"Default\",\"checked\":false,\"enabled\":false}]},"
 	              "{\"label\":\"Theme\",\"radio\":true,\"items\":["
 	              "{\"id\":\"theme.ghostty\",\"label\":\"Ghostty\",\"checked\":true,\"enabled\":true}]},"
@@ -145,7 +146,7 @@ test_a_menu_too_long_for_a_message_is_not_sent(void)
 	start();
 	memset(label, 'x', sizeof(label) - 1);
 	for (i = 0; i < 64; i++) {
-		ws_entry e = { "id", label, 0, 1, 0, NULL, 0 };
+		ws_entry e = { "id", label, 0, 1, 0, NULL, 0, { NULL } };
 		many[i] = e;
 	}
 	CHECK(ws_menu_set(&ch, many, 64) == -1);
