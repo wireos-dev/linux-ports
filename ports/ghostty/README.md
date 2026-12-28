@@ -20,7 +20,7 @@ The port has no patch: Ghostty's source is built as it is, at the tag
 
 Why it is made so, and what else was weighed, is in
 [decisions.md](decisions.md): the front end in C, the tag, the rows,
-the cell, the cursor, the themes, the keys, and, proposed, the pointer.
+the cell, the cursor, the themes, the keys, and the pointer.
 
 | Part | What it does |
 |---|---|
@@ -176,8 +176,7 @@ letter ([decision 7](decisions.md#7-ctrl-i-and-m-are-xterms-until-a-program-asks
 The terminal's root asks the display for wheel events and keeps the
 browser's context menu away from the secondary button. What the
 pointer does follows Ghostty's surface
-([decision 8](decisions.md#8-the-pointer-and-the-wheel-as-ghosttys-surface-handles-them),
-proposed):
+([decision 8](decisions.md#8-the-pointer-and-the-wheel-as-ghosttys-surface-handles-them)):
 
 - **A program that asks for mouse reports**, with any of modes 9,
   1000, 1002, and 1003, in any format (X10, UTF-8, SGR, URxvt,

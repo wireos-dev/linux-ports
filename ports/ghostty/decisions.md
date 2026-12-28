@@ -216,7 +216,7 @@ in `tests/ghostty/test_terminal.py`.
 
 ## 8. The pointer and the wheel, as Ghostty's surface handles them
 
-**Proposed:** 2026-12-28, by the agent, for the owner to confirm
+**Decided:** 2026-12-29
 
 ViewWire's display now reports every pointer button, the modifiers,
 and wheels. The port takes them as Ghostty's `Surface.zig` does, with
@@ -280,7 +280,7 @@ Tested by `test_the_wheel_scrolls_the_scrollback`,
 
 ## 9. The cell is as tall as a row on a display that draws box drawing
 
-**Proposed:** 2026-12-28, by the agent, for the owner to confirm
+**Decided:** 2026-12-29
 
 With the feature `box-drawing`, every text gets `Text.cell_height`, the
 row's height, and the display draws box drawing, blocks, and Braille as
