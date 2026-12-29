@@ -48,20 +48,20 @@ END
     # The frame, the prompt, the listing in the palette, the selection,
     # and the cursor; what the file does not set is Ghostty's.
     must_contain '[{"rect":[0,0,1,1],"color":"#282a36"},{"text":"user$ ls"' "$dracula"
-    must_contain '"text":"docs","at":[0.06,0.28],"size":0.13,"font":"monospace","color":"#bd93f8"' "$dracula"
-    must_contain '"text":"run","at":[0.66,0.28],"size":0.13,"font":"monospace","color":"#50fa7b"' "$dracula"
-    must_contain '"text":"todo","at":[0.06,0.49],"size":0.13,"font":"monospace","color":"#ff5555"' "$dracula"
-    must_contain '"text":"art","at":[0.66,0.49],"size":0.13,"font":"monospace","color":"#b294bb"' "$dracula"
-    must_contain '{"rect":[0.41,0.7,0.18,0.17],"color":"#44475a"},{"text":"vim","at":[0.41,0.7],"size":0.13,"font":"monospace","color":"#ffffff"}' "$dracula"
-    must_contain '{"rect":[0.61,0.71,0.05,0.15],"color":"#aaaaaa"}]' "$dracula"
+    must_contain '"text":"docs","at":[0.06,0.3],"size":0.11,"font":"monospace","color":"#bd93f8"' "$dracula"
+    must_contain '"text":"run","at":[0.66,0.3],"size":0.11,"font":"monospace","color":"#50fa7b"' "$dracula"
+    must_contain '"text":"todo","at":[0.06,0.52],"size":0.11,"font":"monospace","color":"#ff5555"' "$dracula"
+    must_contain '"text":"art","at":[0.66,0.52],"size":0.11,"font":"monospace","color":"#b294bb"' "$dracula"
+    must_contain '{"rect":[0.36,0.73,0.16,0.15],"color":"#44475a"},{"text":"vim","at":[0.36,0.74],"size":0.11,"font":"monospace","color":"#ffffff"}' "$dracula"
+    must_contain '{"rect":[0.52,0.74,0.045,0.13],"color":"#aaaaaa"}]' "$dracula"
     must_equal "$(grep -o '"text"' <<< "$dracula" | wc -l)" 9
     must_equal "$(grep -o '"rect"' <<< "$dracula" | wc -l)" 3
     must_equal "$(grep -o '"circle"' <<< "$dracula" | wc -l)" 0
     # A theme that sets nothing is drawn in Ghostty's colors, and its
     # selection inverts them.
     plain=$(preview_of Nord "$out")
-    must_contain '"color":"#282c34"},{"text":"user$ ls","at":[0.06,0.07],"size":0.13,"font":"monospace","color":"#ffffff"}' "$plain"
-    must_contain '{"rect":[0.41,0.7,0.18,0.17],"color":"#ffffff"},{"text":"vim","at":[0.41,0.7],"size":0.13,"font":"monospace","color":"#282c34"}' "$plain"
+    must_contain '"color":"#282c34"},{"text":"user$ ls","at":[0.06,0.08],"size":0.11,"font":"monospace","color":"#ffffff"}' "$plain"
+    must_contain '{"rect":[0.36,0.73,0.16,0.15],"color":"#ffffff"},{"text":"vim","at":[0.36,0.74],"size":0.11,"font":"monospace","color":"#282c34"}' "$plain"
     must_equal "$(preview_of "" "$out")" "$plain"
 }
 

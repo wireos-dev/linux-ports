@@ -68,24 +68,24 @@ color() {
 
 # The preview of a theme with the background $1, the foreground $2, the
 # cursor $3, the selection's background $4 and foreground $5, and the
-# palette's colors 0 to 7 after them. The text is monospace, 0.13 of the
-# frame's height, a character some 0.06 of its width: three columns of
+# palette's colors 0 to 7 after them. The text is monospace, 0.11 of the
+# frame's height, a character some 0.05 of its width: three columns of
 # words, at 0.06, 0.36, and 0.66.
 preview() {
     local bg=$1 fg=$2 cursor=$3 sbg=$4 sfg=$5
     shift 5
     local -a p=("$@")
-    local t='"size":0.13,"font":"monospace"'
+    local t='"size":0.11,"font":"monospace"'
     printf '[{"rect":[0,0,1,1],"color":"%s"}' "$bg"
-    printf ',{"text":"user$ ls","at":[0.06,0.07],%s,"color":"%s"}' "$t" "$fg"
-    printf ',{"text":"%s","at":[%s,0.28],%s,"color":"%s"}' \
+    printf ',{"text":"user$ ls","at":[0.06,0.08],%s,"color":"%s"}' "$t" "$fg"
+    printf ',{"text":"%s","at":[%s,0.3],%s,"color":"%s"}' \
         docs 0.06 "$t" "${p[4]}" lib 0.36 "$t" "${p[6]}" run 0.66 "$t" "${p[2]}"
-    printf ',{"text":"%s","at":[%s,0.49],%s,"color":"%s"}' \
+    printf ',{"text":"%s","at":[%s,0.52],%s,"color":"%s"}' \
         todo 0.06 "$t" "${p[1]}" notes 0.36 "$t" "${p[3]}" art 0.66 "$t" "${p[5]}"
-    printf ',{"text":"user$","at":[0.06,0.7],%s,"color":"%s"}' "$t" "$fg"
-    printf ',{"rect":[0.41,0.7,0.18,0.17],"color":"%s"}' "$sbg"
-    printf ',{"text":"vim","at":[0.41,0.7],%s,"color":"%s"}' "$t" "$sfg"
-    printf ',{"rect":[0.61,0.71,0.05,0.15],"color":"%s"}]' "$cursor"
+    printf ',{"text":"user$","at":[0.06,0.74],%s,"color":"%s"}' "$t" "$fg"
+    printf ',{"rect":[0.36,0.73,0.16,0.15],"color":"%s"}' "$sbg"
+    printf ',{"text":"vim","at":[0.36,0.74],%s,"color":"%s"}' "$t" "$sfg"
+    printf ',{"rect":[0.52,0.74,0.045,0.13],"color":"%s"}]' "$cursor"
 }
 
 # The preview of the theme file $1.
