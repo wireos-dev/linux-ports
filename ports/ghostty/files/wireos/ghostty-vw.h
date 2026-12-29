@@ -6,7 +6,7 @@
  *   screen.c   the terminal's render state as layers of a scene graph
  *   keys.c     the display's key events as the bytes the shell reads
  *   settings.c the font size and the theme, and the app's menu, which
- *              sets them over WireOS's system channel
+ *              sets the font size over WireOS's system channel
  *   theme.c    Ghostty's theme files
  *   mouse.c    the display's pointer and wheel: mouse reports, the
  *              selection, and scrolling through the scrollback
@@ -141,7 +141,7 @@ typedef struct {
 /* What changed when a setting is picked. */
 enum { CHANGED_NOTHING = 0, CHANGED_FONT = 1, CHANGED_THEME = 2 };
 
-/* Lists the themes of dir, which settings_pick and settings_menu use. */
+/* Lists the themes of dir, which the settings are chosen among. */
 void settings_themes(const char *dir);
 /* The settings at first. */
 Settings settings_default(void);
