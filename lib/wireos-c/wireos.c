@@ -268,6 +268,46 @@ ws_menu_set(ws_channel *ch, const ws_entry *entries, size_t n)
 	return request(ch, "menu.set", &t);
 }
 
+/* The parameters of settings.set, up to the value, which the caller
+ * puts. */
+static int
+settings_key(Text *t, const char *key)
+{
+	if (strlen(key) == 0 || strlen(key) > WS_MAX_KEY)
+		return -1;
+	puts_(t, "{\"key\":");
+	putstr(t, key);
+	puts_(t, ",\"value\":");
+	return 0;
+}
+
+int
+ws_settings_set_string(ws_channel *ch, const char *key, const char *text)
+{
+	char buf[2 * WS_MAX_KEY + 6 * WS_MAX_STRING + 64];
+	Text t = { buf, 0, sizeof(buf), 0 };
+
+	if (strlen(text) > WS_MAX_STRING || settings_key(&t, key) < 0)
+		return -1;
+	putstr(&t, text);
+	puts_(&t, "}");
+	return request(ch, "settings.set", &t);
+}
+
+int
+ws_settings_set_integer(ws_channel *ch, const char *key, long long integer)
+{
+	char buf[2 * WS_MAX_KEY + 64], number[32];
+	Text t = { buf, 0, sizeof(buf), 0 };
+
+	if (integer > MAX_REQUEST_ID || integer < -MAX_REQUEST_ID || settings_key(&t, key) < 0)
+		return -1;
+	snprintf(number, sizeof(number), "%lld", integer);
+	puts_(&t, number);
+	puts_(&t, "}");
+	return request(ch, "settings.set", &t);
+}
+
 /* --- Reading JSON --- */
 
 /*
@@ -695,7 +735,8 @@ value(Parser *ps, int depth)
 static int
 message(ws_channel *ch, const uint8_t *body, size_t len, ws_event *event)
 {
-	char version[8], method[64], error[128], id[WS_MAX_ID + 1];
+	char version[8], method[64], error[128], id[WS_MAX_ID + 1], key[WS_MAX_KEY + 1];
+	static char text[WS_MAX_STRING + 1];
 	Member top[] = {
 		{ "jsonrpc", NONE, version, sizeof(version), 0, 0, 0, NULL },
 		{ "method", NONE, method, sizeof(method), 0, 0, 0, NULL },
@@ -710,6 +751,8 @@ message(ws_channel *ch, const uint8_t *body, size_t len, ws_event *event)
 	};
 	Member params[] = {
 		{ "id", NONE, id, sizeof(id), 0, 0, 0, NULL },
+		{ "key", NONE, key, sizeof(key), 0, 0, 0, NULL },
+		{ "value", NONE, text, sizeof(text), 0, 0, 0, NULL },
 	};
 	Parser ps = { body, body + len, 0 };
 	Parser inner;
@@ -733,9 +776,23 @@ message(ws_channel *ch, const uint8_t *body, size_t len, ws_event *event)
 			inner.p = top[5].at;
 			inner.end = ps.end;
 			inner.bad = 0;
-			object(&inner, 1, params, 1);
+			object(&inner, 1, params, 3);
 			if (!inner.bad && params[0].kind == STRING && params[0].fits)
 				memcpy(event->id, id, sizeof(event->id));
+			if (!inner.bad && params[1].kind == STRING && params[1].fits)
+				memcpy(event->key, key, sizeof(event->key));
+			if (inner.bad) {
+				/* Nothing of the parameters is taken. */
+			} else if (params[2].kind == STRING && params[2].fits) {
+				event->value_kind = WS_VALUE_STRING;
+				memcpy(event->text, text, sizeof(event->text));
+			} else if (params[2].kind == NUMBER && params[2].whole) {
+				event->value_kind = WS_VALUE_INTEGER;
+				event->integer = params[2].integer;
+			} else if (params[2].kind == LITERAL) {
+				event->value_kind = WS_VALUE_BOOLEAN;
+				event->integer = *params[2].at == 't';
+			}
 		}
 		return 1;
 	}

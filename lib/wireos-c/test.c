@@ -206,6 +206,80 @@ test_events_and_responses_are_read(void)
 	finish();
 }
 
+static void
+test_a_setting_is_set_and_its_change_is_read(void)
+{
+	ws_event event;
+	char buf[8192], key[WS_MAX_KEY + 2], text[WS_MAX_STRING + 2], message[2 * WS_MAX_STRING];
+
+	start();
+	CHECK(ws_settings_set_string(&ch, "theme", "Ann \"A\"\\\n") == 0);
+	received(buf, sizeof(buf));
+	CHECK(!strcmp(buf, "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"settings.set\",\"params\":"
+	                   "{\"key\":\"theme\",\"value\":\"Ann \\\"A\\\"\\\\\\u000a\"}}"));
+	CHECK(ws_settings_set_integer(&ch, "fontSize", -17) == 0);
+	received(buf, sizeof(buf));
+	CHECK(!strcmp(buf, "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"settings.set\",\"params\":"
+	                   "{\"key\":\"fontSize\",\"value\":-17}}"));
+	/* What is longer than its bound is not sent. */
+	memset(key, 'k', sizeof(key) - 1);
+	key[sizeof(key) - 1] = '\0';
+	memset(text, 't', sizeof(text) - 1);
+	text[sizeof(text) - 1] = '\0';
+	CHECK(ws_settings_set_string(&ch, key, "a") == -1);
+	CHECK(ws_settings_set_string(&ch, "", "a") == -1);
+	CHECK(ws_settings_set_string(&ch, "theme", text) == -1);
+	CHECK(ws_settings_set_integer(&ch, "fontSize", 9007199254740992LL) == -1);
+	CHECK(ws_pending(&ch) == 0 && !ws_failed(&ch));
+	text[WS_MAX_STRING] = '\0';
+	CHECK(ws_settings_set_string(&ch, "theme", text) == 0);
+	received(buf, sizeof(buf));
+	send_text("{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{}}");
+	send_text("{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{}}");
+	send_text("{\"jsonrpc\":\"2.0\",\"id\":3,\"result\":{}}");
+
+	/* Each kind of value. */
+	send_text("{\"jsonrpc\":\"2.0\",\"method\":\"settings.changed\",\"params\":"
+	          "{\"key\":\"theme\",\"value\":\"Rose \\\"Pine\\\"\"}}");
+	CHECK(next(&event) == 1);
+	CHECK(!strcmp(event.method, "settings.changed") && !strcmp(event.key, "theme"));
+	CHECK(event.value_kind == WS_VALUE_STRING && !strcmp(event.text, "Rose \"Pine\""));
+	send_text("{\"jsonrpc\":\"2.0\",\"method\":\"settings.changed\",\"params\":{\"value\":18,\"key\":\"fontSize\"}}");
+	CHECK(next(&event) == 1 && !strcmp(event.key, "fontSize"));
+	CHECK(event.value_kind == WS_VALUE_INTEGER && event.integer == 18);
+	send_text("{\"jsonrpc\":\"2.0\",\"method\":\"settings.changed\",\"params\":{\"key\":\"on\",\"value\":true}}");
+	CHECK(next(&event) == 1 && event.value_kind == WS_VALUE_BOOLEAN && event.integer == 1);
+	send_text("{\"jsonrpc\":\"2.0\",\"method\":\"settings.changed\",\"params\":{\"key\":\"on\",\"value\":false}}");
+	CHECK(next(&event) == 1 && event.value_kind == WS_VALUE_BOOLEAN && event.integer == 0);
+	/* A value that is none of them, or too long, is no value; the key
+	 * of the event before is not kept. */
+	send_text("{\"jsonrpc\":\"2.0\",\"method\":\"settings.changed\",\"params\":{\"value\":1.5}}");
+	CHECK(next(&event) == 1 && event.value_kind == WS_VALUE_NONE && event.key[0] == '\0');
+	send_text("{\"jsonrpc\":\"2.0\",\"method\":\"settings.changed\",\"params\":{\"key\":\"k\",\"value\":null}}");
+	CHECK(next(&event) == 1 && event.value_kind == WS_VALUE_NONE);
+	send_text("{\"jsonrpc\":\"2.0\",\"method\":\"settings.changed\",\"params\":{\"key\":\"k\",\"value\":[\"a\"]}}");
+	CHECK(next(&event) == 1 && event.value_kind == WS_VALUE_NONE);
+	text[WS_MAX_STRING] = 't';
+	snprintf(message, sizeof(message),
+	         "{\"jsonrpc\":\"2.0\",\"method\":\"settings.changed\",\"params\":{\"key\":\"%s\",\"value\":\"%s\"}}",
+	         key, text);
+	send_text(message);
+	CHECK(next(&event) == 1 && event.value_kind == WS_VALUE_NONE && event.key[0] == '\0');
+	text[WS_MAX_STRING] = '\0';
+	key[WS_MAX_KEY] = '\0';
+	snprintf(message, sizeof(message),
+	         "{\"jsonrpc\":\"2.0\",\"method\":\"settings.changed\",\"params\":{\"key\":\"%s\",\"value\":\"%s\"}}",
+	         key, text);
+	send_text(message);
+	CHECK(next(&event) == 1 && event.value_kind == WS_VALUE_STRING && strlen(event.text) == WS_MAX_STRING);
+	CHECK(strlen(event.key) == WS_MAX_KEY);
+	/* A parameter twice is no parameter, and the channel stays open. */
+	send_text("{\"jsonrpc\":\"2.0\",\"method\":\"settings.changed\",\"params\":{\"value\":1,\"value\":2}}");
+	CHECK(next(&event) == 1 && event.value_kind == WS_VALUE_NONE);
+	CHECK(!ws_failed(&ch));
+	finish();
+}
+
 /* Each of these fails the channel. */
 static void
 test_what_the_service_does_not_send_fails_the_channel(void)
@@ -309,6 +383,7 @@ main(void)
 	test_a_menu_is_sent_as_menu_set();
 	test_a_menu_too_long_for_a_message_is_not_sent();
 	test_events_and_responses_are_read();
+	test_a_setting_is_set_and_its_change_is_read();
 	test_what_the_service_does_not_send_fails_the_channel();
 	test_the_longest_message_is_read();
 	test_a_closed_service_is_seen();

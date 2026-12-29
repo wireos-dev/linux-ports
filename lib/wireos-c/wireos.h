@@ -1,6 +1,6 @@
 /*
  * WireOS's system channel for an app written in C: the requests and
- * events of the areas a port uses, today the area menu.
+ * events of the areas a port uses, the area menu and the area settings.
  *
  * An app whose entry in WireOS's registry has a permission has, beside
  * the ViewWire stream on its standard input, a second socket on
@@ -37,6 +37,10 @@
 #define WS_MAX_ITEMS 64
 #define WS_MAX_ID 64
 #define WS_MAX_LABEL 64
+/* The bounds of a setting, as the service has them: its key, in bytes,
+ * and a string value, in bytes. */
+#define WS_MAX_KEY 64
+#define WS_MAX_STRING 1024
 
 typedef struct {
 	int fd;
@@ -70,20 +74,31 @@ void ws_free(ws_channel *ch);
 int ws_read(ws_channel *ch);
 int ws_failed(const ws_channel *ch);
 
+/* The JSON type of the parameter "value" of an event. */
+enum { WS_VALUE_NONE, WS_VALUE_STRING, WS_VALUE_INTEGER, WS_VALUE_BOOLEAN };
+
 /* An event from the service. */
 typedef struct {
 	/* Its method, such as "menu.picked". */
 	char method[64];
 	/* The parameter "id", if it has one that is a string. */
 	char id[WS_MAX_ID + 1];
+	/* The parameters "key" and "value" of settings.changed: the key if
+	 * it is a string that fits, and the value if it is a string that
+	 * fits, an integer of at most 2^53 - 1 written without a fraction,
+	 * or a boolean; value_kind says which, or WS_VALUE_NONE. */
+	char key[WS_MAX_KEY + 1];
+	int value_kind;
+	char text[WS_MAX_STRING + 1];
+	long long integer;      /* or the boolean, 0 or 1 */
 } ws_event;
 
 /*
  * Takes the next event that was read. Returns 1 and fills *event if
  * there is one; 0 if there is none yet, or the channel failed. A
  * response is taken on the way: an error is written to standard error
- * with the method's name, and a result is dropped, since no request of
- * the area menu has one that matters.
+ * with the method's name, and a result is dropped, since no request the
+ * app sends has one that matters.
  */
 int ws_next_event(ws_channel *ch, ws_event *event);
 
@@ -123,5 +138,17 @@ typedef struct ws_entry {
  * is longer than a message may be, or the channel failed.
  */
 int ws_menu_set(ws_channel *ch, const ws_entry *entries, size_t n);
+
+/*
+ * Sends settings.set: the app's own setting key is to be value, a
+ * string or an integer, as the user chose it in the app; with the
+ * permission settings. The service checks it against the app's
+ * declaration and answers with an error if it is refused, and tells
+ * the app with settings.changed if the value changed. Returns 0, or -1
+ * if the key or the string is longer than its bound, or the channel
+ * failed.
+ */
+int ws_settings_set_string(ws_channel *ch, const char *key, const char *text);
+int ws_settings_set_integer(ws_channel *ch, const char *key, long long integer);
 
 #endif

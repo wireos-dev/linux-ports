@@ -7,13 +7,15 @@ the second socket, on descriptor 3, that an app has when its entry in
 WireOS's registry has a permission. It carries JSON-RPC 2.0, each
 message framed by its length as on the ViewWire stream.
 
-It has what the ports use and no more: today the area `menu`, an app's
-menu as data, which WireOS's system UI draws, and the events that say
-which item the user picked.
+It has what the ports use and no more: the area `menu`, an app's menu
+as data, which WireOS's system UI draws, and the events that say which
+item the user picked; and the area `settings`, with which an app sets
+its own settings as the user chooses them in the app, and the events
+that say a setting changed, wherever it was changed.
 
 | File | Contents |
 |---|---|
-| `wireos.h`, `wireos.c` | The framing, `menu.set`, and a JSON parser of bounded depth for the responses and events the service sends |
+| `wireos.h`, `wireos.c` | The framing, `menu.set`, `settings.set`, and a JSON parser of bounded depth for the responses and events the service sends |
 | `test.c` | The tests, run by `make check` |
 | `Makefile` | Builds `libwireos.a` |
 
@@ -46,6 +48,12 @@ if (ws_read(&sys) != 1)
 while (ws_next_event(&sys, &event))
 	if (!strcmp(event.method, "menu.picked"))
 		pick(event.id);
+	else if (!strcmp(event.method, "settings.changed") &&
+	         event.value_kind == WS_VALUE_INTEGER && !strcmp(event.key, "fontSize"))
+		resize(event.integer);
+
+/* When the user picks a size in the app's own menu: */
+ws_settings_set_integer(&sys, "fontSize", 18);
 
 /* And when it is writable, while ws_pending(&sys) is not 0: */
 ws_flush(&sys);
@@ -68,6 +76,11 @@ Everything read from the descriptor is untrusted.
   channel: what follows it cannot be trusted.
 - At most 256 KiB wait for a service that does not read.
 
+- The value of `settings.changed` is taken only if it is a string of
+  at most 1,024 bytes, an integer of at most 2^53 - 1, or a boolean,
+  and its key only if it is a string of at most 64 bytes. The app still
+  checks the value against what it accepts.
+
 What is not checked: what the app sends. The service checks the menu
-against its bounds, and answers with an error, which is written to
-standard error.
+and a setting against their bounds, and answers with an error, which
+is written to standard error.
