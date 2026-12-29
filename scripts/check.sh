@@ -21,6 +21,8 @@ case "${1:-}" in
 esac
 
 cd "$(dirname "$0")/.."
+echo "==> files in the index"
+scripts/check-tracked.sh
 
 # The scripts of the repository, and the recipe of each port.
 scripts=""
