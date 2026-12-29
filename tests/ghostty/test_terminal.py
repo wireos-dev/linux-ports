@@ -606,10 +606,21 @@ def test_the_cursor_takes_the_shape_a_program_asks_for(t):
         raise AssertionError("the cursor stayed hidden")
 
 
+# The settings the app set with settings.set, in order, as (key, value),
+# which menu_of answers on its way to the menu.
+SET = []
+
+
 def menu_of(t):
     """The next menu.set the app sends, answered as the launcher service
-    answers it: {group label: [(id, label, checked, enabled, shortcuts)]}."""
+    answers it: {group label: [(id, label, checked, enabled, shortcuts)]}.
+    A settings.set before it is answered too, and kept in SET."""
     request = t.system_receive()
+    while request["method"] == "settings.set":
+        equal(sorted(request["params"]), ["key", "value"])
+        SET.append((request["params"]["key"], request["params"]["value"]))
+        t.system_send({"jsonrpc": "2.0", "id": request["id"], "result": {}})
+        request = t.system_receive()
     equal((request["jsonrpc"], request["method"]), ("2.0", "menu.set"))
     t.system_send({"jsonrpc": "2.0", "id": request["id"], "result": {}})
     return {
@@ -693,6 +704,25 @@ def test_the_menu_sets_the_font_size_and_resizes_the_terminal_system(t):
     pick(t, "font.nonsense")
     pick(t, "font.larger")
     equal(list(menu_of(t))[0], "Font Size: 16")
+    # Each pick set the user's setting, WireOS's fontSize, before the
+    # menu was sent again.
+    equal(SET, [("fontSize", 16), ("fontSize", 17), ("fontSize", 16), ("fontSize", 15),
+                ("fontSize", 16)])
+    SET.clear()
+    # A change in the Settings app reaches it as an event, and sets
+    # nothing back; one out of bounds, or of another type, changes
+    # nothing.
+    t.system_send({"jsonrpc": "2.0", "method": "settings.changed",
+                   "params": {"key": "fontSize", "value": 33}})
+    t.system_send({"jsonrpc": "2.0", "method": "settings.changed",
+                   "params": {"key": "fontSize", "value": "20"}})
+    t.system_send({"jsonrpc": "2.0", "method": "settings.changed",
+                   "params": {"key": "fontSize", "value": 17}})
+    equal(list(menu_of(t))[0], "Font Size: 17")
+    equal(SET, [])
+    t.cell = (10.0, 20.0)
+    t.settle(0.3)
+    equal(font_of(t), 17.0)
 
 
 def test_a_theme_changes_the_colors_and_no_text_system(t):
@@ -712,10 +742,13 @@ def test_a_theme_changes_the_colors_and_no_text_system(t):
     t.wait_text("red plain")
     t.settle()
     texts = len(t.scene.texts_set)
+    SET.clear()
     pick(t, theme_id("Dracula"))
     menu = menu_of(t)
     heading, popular = group(menu, "Theme: ")
     equal(heading, "Theme: Dracula")
+    # WireOS's theme is the name of the file.
+    equal(SET, [("theme", "Dracula")])
     equal([item[2] for item in popular][:3], [False, True, False])
     t.settle(0.3)
     equal(display.rgb(t.scene.layers[t.scene.root].background), "282a36")
