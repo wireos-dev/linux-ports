@@ -21,6 +21,8 @@
 # installed. What is put in OUT is added to the runtime image: the
 # terminal, /usr/bin/ghostty-vw, and Ghostty's themes, which the build
 # image downloaded, in /usr/share/ghostty/themes, with their license.
+# It also checks that the declaration of the settings is that of the
+# themes, below.
 set -eu
 
 if [ $# != 2 ]; then
@@ -93,3 +95,14 @@ mkdir -p "$out/usr/share/ghostty" "$out/usr/share/doc/ghostty-themes"
 cp -R /opt/ghostty-themes/themes "$out/usr/share/ghostty/themes"
 cp /opt/ghostty-themes/LICENSE "$out/usr/share/doc/ghostty-themes/LICENSE"
 chmod -R u=rwX,go=rX "$out/usr/share/ghostty" "$out/usr/share/doc/ghostty-themes"
+
+# The declaration of the settings, settings.json of the port, draws a
+# preview of each theme it lists from the theme's colors, and
+# scripts/settings.sh writes it. It must be what that makes of these
+# themes, so that every preview is of the theme the image has.
+"$PORT_DIR/scripts/settings.sh" /opt/ghostty-themes/themes > "$build/settings.json"
+cmp -s "$build/settings.json" "$PORT_DIR/settings.json" || {
+    echo "ghostty: settings.json is not what scripts/settings.sh makes of the themes:" \
+        "run ports/ghostty/scripts/settings.sh on them, as it says" >&2
+    exit 1
+}
