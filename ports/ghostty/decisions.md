@@ -155,8 +155,10 @@ unknown keys and malformed lines. Everything about a file is bounded:
 16 KiB, lines of 256 bytes, regular files only, not through a link, and
 names that can be labels, at most 4,096.
 
-**The menu.** A menu holds at most 64 items in two levels, and the
-system UI does not scroll it, so it cannot list 1,243 themes:
+**The menu**, until 0.8.1, when [decision 10](#10-the-theme-is-chosen-in-the-settings-app-among-27-themes-each-with-a-preview-the-port-draws)
+took the themes out of it. A menu holds at most 64 items in two
+levels, and the system UI does not scroll it, so it cannot list 1,243
+themes:
 
 - **Theme:** *name*: a radio group whose heading names the theme in
   use, with eight widely used themes: Ghostty's default colors, which
@@ -294,3 +296,49 @@ text has no cell height, as before.
 |---|---|
 | A cell height only on runs that hold box drawing or Braille | A run's height would change with its text, and a row's runs would center their glyphs differently |
 
+
+## 10. The theme is chosen in the Settings app, among 27 themes, each with a preview the port draws
+
+**Decided:** 2026-12-29
+
+The menu of decision 6 was hard to choose from: a theme is known by
+its colors, not its name, and stepping through 1,244 names shows none
+of them. The theme is chosen in WireOS's Settings app instead, and the
+menu keeps the font size alone.
+
+- **A list, chosen by the owner.** `theme` is an `enum` of 28 choices,
+  not `enumFrom` of every file: Ghostty's default colors, then the
+  themes of Mac Terminal's profiles (Apple Classic, Homebrew, Man Page,
+  Novel, Ocean, Red Sands, Grass, Pro), the dark themes most used
+  (Dracula, Nord, Gruvbox Dark, Catppuccin Mocha, TokyoNight, One Half
+  Dark, iTerm2 Solarized Dark, Monokai Pro, Rose Pine, Kanagawa Wave,
+  GitHub Dark, Night Owl, Everforest Dark Hard, Tomorrow Night), and
+  light ones (Gruvbox Light, Catppuccin Latte, iTerm2 Solarized Light,
+  Rose Pine Dawn, GitHub Light Default). Every theme stays in the image,
+  and the port still applies any of them that its settings file names;
+  offering all of them is WireOS's TODO.
+- **A preview of each, drawn by the port as data.** Each choice carries
+  a drawing in WireOS's format of previews, rectangles and lines of
+  text in fractions of a frame of 4:3, which the Settings app shows as
+  a card with no knowledge of terminals: the theme's background as the
+  frame; `user$ ls` in its foreground; a listing whose words are in the
+  first seven colors of its palette (`docs` blue, `lib` cyan, `run`
+  green, `todo` red, `notes` yellow, `art` magenta); and `user$` with
+  `vim` selected in the selection colors, before a cursor in the
+  cursor color. What a theme does not set is Ghostty's: a selection
+  inverts the foreground and the background. `scripts/settings.sh`
+  writes `settings.json` from the themes, and the recipe refuses a
+  `settings.json` that is not what it makes of the build image's
+  themes, so that a preview is always of the theme the image has.
+- **Cost:** 26 KB of the declaration, which is read whole and may be
+  at most 32 KiB; a preview is some 900 bytes.
+- **Cost:** `settings.json` is generated and committed, and must be
+  made again when the list or the themes change.
+
+| Alternative | Why not |
+|---|---|
+| Keeping the theme in the menu, with fewer items | A menu shows names, not colors, and does not scroll |
+| A pane of the port's own, embedded in the Settings app | WireOS considered and set it aside: the port would have to run to show its settings, in C, through a mechanism of composition the system does not have, and look unlike the rest; open question 11 of WireOS |
+| A picture of each theme, made by the port | ViewWire's display cannot yet show a picture an app made; a drawing as data is small and checked |
+| Writing `settings.json` in the recipe, uncommitted | The image's export would take the declaration from the build, not the port; a committed file is reviewed, and the recipe checks it |
+| A row of the palette as colored circles | The owner chose text, as a terminal shows it |

@@ -27,13 +27,14 @@ the cell, the cursor, the themes, the keys, and the pointer.
 | `files/wireos/main.c` | The program: the PTY and the shell, the loop, the display's events, and what libghostty-vt asks of a front end (writing to the PTY, the size, `XTVERSION`, synchronized output) |
 | `files/wireos/screen.c` | The render state as layers |
 | `files/wireos/keys.c` | The display's `KeyEvent`, a W3C `code` and `key`, as libghostty-vt's key event, encoded by its key encoder |
-| `files/wireos/settings.c` | The font size and the theme, and the menu that sets them |
+| `files/wireos/settings.c` | The font size and the theme, and the menu that sets the font size |
 | `files/wireos/theme.c` | Ghostty's theme files: listed, read, and parsed, all bounded |
 | `files/wireos/mouse.c` | The display's pointer and wheel: mouse reports by libghostty-vt's mouse encoder, the selection by its selection gesture, and scrolling through the scrollback |
 | `files/wireos/test.c` | The tests of the keys, the grid, the settings, the parser of theme files, and the pointer and the wheel, run by `make check` in the recipe, under AddressSanitizer and UBSan too |
 | `files/wireos/Makefile` | Compiles the front end against libghostty-vt and [the ViewWire protocol in C](../../lib/viewwire-c/README.md), C99 with every warning an error |
 | `Containerfile` | The build image: the base, a C compiler, make, nanopb, Zig 0.17.1 and the Zig packages libghostty-vt needs, and Ghostty's themes, downloaded and verified by SHA-256. The runtime image: the base, `less`, `vim-tiny`, `procps`, `htop`, `fastfetch`, and `btop`, and bash as the shell of the user `app` |
-| `scripts/build.sh` | Compiles libghostty-vt with Zig, offline; builds the protocol library and runs its tests; compiles the front end, hardened as Debian compiles, and runs its tests; compiles both again with AddressSanitizer and UBSan for the image tests; installs `/usr/bin/ghostty-vw` and the themes |
+| `scripts/build.sh` | Compiles libghostty-vt with Zig, offline; builds the protocol library and runs its tests; compiles the front end, hardened as Debian compiles, and runs its tests; compiles both again with AddressSanitizer and UBSan for the image tests; installs `/usr/bin/ghostty-vw` and the themes; checks that `settings.json` is what `scripts/settings.sh` makes of the themes |
+| `scripts/settings.sh` | Writes `settings.json`, the declaration of the settings, from the themes: the list of themes the Settings app offers, and a preview of each |
 
 The upstream is `https://github.com/ghostty-org/ghostty.git`, under the
 MIT license. The files of `files/` are under the MIT license too.
@@ -236,39 +237,32 @@ below itself, with Ctrl.
   shell, so Ctrl+- does not send `^_` either, except on a Mac, where
   Control is the shell's. ViewWire's web display keeps the browser
   from zooming on them.
-- **Theme**: Ghostty's themes, the 1,243 files of
-  iTerm2-Color-Schemes that Ghostty ships, in
-  `/usr/share/ghostty/themes`, and Ghostty's default colors, which are
-  no file ([decision 6](decisions.md#6-ghosttys-theme-files-in-the-image-and-a-menu-that-steps-through-them)).
-  A menu holds at most 64 items, so it does not list them:
-  - **Theme:** *name*, a radio group whose heading is the theme in use:
-    Ghostty's default, Dracula, Nord, Solarized Dark, Solarized Light,
-    Catppuccin Mocha, Gruvbox Dark, and Tokyo Night, those of them the
-    image has.
-  - **All Themes:** *n* **of 1244**: Next, Previous, Next Letter, and
-    Previous Letter, which step through every theme from A to Z,
-    whatever the case, and wrap around. Each item names the theme it
-    goes to, as "Next: Dracula+".
+- **No theme.** Until 0.8.1 the menu had the themes, eight of them
+  and steps through all; they are chosen in WireOS's Settings app now,
+  where each is shown with a preview
+  ([decision 10](decisions.md#10-the-theme-is-chosen-in-the-settings-app-among-27-themes-each-with-a-preview-the-port-draws)).
 
-  That is 15 items. The system UI does not scroll a menu, and draws
-  this one some 590 logical pixels high, which an iPad's screen holds
-  and a screen under about 640 does not; a long name is cut at the
-  menu's edge, not ended with an ellipsis. A
-  theme sets the terminal's default background, foreground, cursor, the
-  colors of the palette the file names, and the color of the character
-  under a block cursor (`cursor-text`); the rest of the palette is
-  libghostty-vt's, and a color the file does not set is Ghostty's
-  default. What a program set with OSC 4, 10, 11, or 12 stays. The
-  layers get their new colors and no text, and so does the selection,
-  in the theme's `selection-background` and `selection-foreground`.
+## Themes
 
-  A theme file is read when it is picked. It is `key = value` lines;
-  unknown keys, colors that are not `#rrggbb` or `#rgb`, and lines over
-  256 bytes are passed over. A file over 16 KiB, a link, or anything
-  but a regular file is not read; a name is listed only if it is valid
-  UTF-8 of at most 46 bytes with no control or bidirectional
-  formatting character, so that it can be a label; at most 4,096 are
-  listed.
+Ghostty's themes, the 1,243 files of iTerm2-Color-Schemes that Ghostty
+ships, are in `/usr/share/ghostty/themes`, beside Ghostty's default
+colors, which are no file
+([decision 6](decisions.md#6-ghosttys-theme-files-in-the-image-and-a-menu-that-steps-through-them)).
+A theme sets the terminal's default background, foreground, cursor,
+the colors of the palette the file names, and the color of the
+character under a block cursor (`cursor-text`); the rest of the
+palette is libghostty-vt's, and a color the file does not set is
+Ghostty's default. What a program set with OSC 4, 10, 11, or 12 stays.
+The layers get their new colors and no text, and so does the
+selection, in the theme's `selection-background` and
+`selection-foreground`.
+
+A theme file is read when it is chosen. It is `key = value` lines;
+unknown keys, colors that are not `#rrggbb` or `#rgb`, and lines over
+256 bytes are passed over. A file over 16 KiB, a link, or anything but
+a regular file is not read; a name is listed only if it is valid UTF-8
+of at most 46 bytes with no control or bidirectional formatting
+character; at most 4,096 are listed.
 
 ## Settings
 
@@ -278,9 +272,15 @@ WireOS's Settings app changes
 ([WireOS's design decision 31](https://github.com/wireos-dev/wireos/blob/main/docs/design-decisions.md)).
 The port declares them in [`settings.json`](settings.json), which is
 copied beside the image's manifest: the size from 8 to 32, and the
-theme a choice among the files of `/usr/share/ghostty/themes`, which
-the launcher service lists, or "", Ghostty's default colors, which
-the Settings app calls "Ghostty's Colors".
+theme a choice among 27 of the themes, or "", Ghostty's default
+colors, which the Settings app calls "Ghostty's Colors". Each choice
+carries a preview, a drawing as data that the Settings app shows as a
+card: the theme's background, a prompt in its foreground, a listing in
+its palette, and a selection and a cursor in their colors.
+[`scripts/settings.sh`](scripts/settings.sh) writes the file from the
+themes, and holds the list; the recipe refuses a `settings.json` that
+is not what it makes of the build image's themes
+([decision 10](decisions.md#10-the-theme-is-chosen-in-the-settings-app-among-27-themes-each-with-a-preview-the-port-draws)).
 
 - **At start.** The launcher service writes the two, as Ghostty's
   configuration is written, to a file outside the sandbox and binds it
@@ -298,12 +298,12 @@ the Settings app calls "Ghostty's Colors".
   bytes, a file over 4 KiB, a link, or anything but a regular file is
   passed over, and the default stays.
 - **From the menu.** WireOS also gives the Terminal the permission
-  `settings`. A pick in the menu that changes the size or the theme
-  sends `settings.set` with the new value, so the next Terminal starts
-  with it and the Settings app shows it.
+  `settings`. A pick in the menu that changes the size sends
+  `settings.set` with the new value, so the next Terminal starts with
+  it and the Settings app shows it.
 - **From the Settings app.** While the Terminal runs, a change there
-  arrives as `settings.changed`, and the port applies it as it applies
-  a pick in the menu, and sends the menu again.
+  of the size or the theme arrives as `settings.changed`, and the port
+  applies it, and sends the menu again.
 
 The port reads nothing else of Ghostty's configuration; the file is
 Ghostty's format so that what the service writes is what Ghostty's
