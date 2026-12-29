@@ -33,8 +33,8 @@ the cell, the cursor, the themes, the keys, and the pointer.
 | `files/wireos/test.c` | The tests of the keys, the grid, the settings, the parser of theme files, and the pointer and the wheel, run by `make check` in the recipe, under AddressSanitizer and UBSan too |
 | `files/wireos/Makefile` | Compiles the front end against libghostty-vt and [the ViewWire protocol in C](../../lib/viewwire-c/README.md), C99 with every warning an error |
 | `Containerfile` | The build image: the base, a C compiler, make, nanopb, Zig 0.17.1 and the Zig packages libghostty-vt needs, and Ghostty's themes, downloaded and verified by SHA-256. The runtime image: the base, `less`, `vim-tiny`, `procps`, `htop`, `fastfetch`, and `btop`, and bash as the shell of the user `app` |
-| `scripts/build.sh` | Compiles libghostty-vt with Zig, offline; builds the protocol library and runs its tests; compiles the front end, hardened as Debian compiles, and runs its tests; compiles both again with AddressSanitizer and UBSan for the image tests; installs `/usr/bin/ghostty-vw` and the themes; checks that `settings.json` is what `scripts/settings.sh` makes of the themes |
-| `scripts/settings.sh` | Writes `settings.json`, the declaration of the settings, from the themes: the list of themes the Settings app offers, and a preview of each |
+| `scripts/build.sh` | Compiles libghostty-vt with Zig, offline; builds the protocol library and runs its tests; compiles the front end, hardened as Debian compiles, and runs its tests; compiles both again with AddressSanitizer and UBSan for the image tests; installs `/usr/bin/ghostty-vw` and the themes; checks that `settings.json` is what `scripts/make-settings.sh` makes of the themes |
+| `scripts/make-settings.sh` | Writes `settings.json`, the declaration of the settings, from the themes: the list of themes the Settings app offers, and a preview of each |
 
 The upstream is `https://github.com/ghostty-org/ghostty.git`, under the
 MIT license. The files of `files/` are under the MIT license too.
@@ -277,7 +277,7 @@ colors, which the Settings app calls "Ghostty's Colors". Each choice
 carries a preview, a drawing as data that the Settings app shows as a
 card: the theme's background, a prompt in its foreground, a listing in
 its palette, and a selection and a cursor in their colors.
-[`scripts/settings.sh`](scripts/settings.sh) writes the file from the
+[`scripts/make-settings.sh`](scripts/make-settings.sh) writes the file from the
 themes, and holds the list; the recipe refuses a `settings.json` that
 is not what it makes of the build image's themes
 ([decision 10](decisions.md#10-the-theme-is-chosen-in-the-settings-app-among-27-themes-each-with-a-preview-the-port-draws)).

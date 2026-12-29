@@ -42,7 +42,7 @@ images_ghostty_is_compiled_exported_and_run_as_a_terminal() {
     [ ! -e "$image/rootfs/opt/ghostty-themes" ] || fail "the build image's copy of the themes is in the runtime image"
     # The declaration of the settings draws the themes the image has, as
     # the recipe checked: every theme it lists, with its colors.
-    must_equal "$(cat "$image/settings.json")" "$("$repository/ports/ghostty/scripts/settings.sh" "$themes")"
+    must_equal "$(cat "$image/settings.json")" "$("$repository/ports/ghostty/scripts/make-settings.sh" "$themes")"
     must_contain '"enumPreviews": [' "$(cat "$image/settings.json")"
     ! grep -q -E '^(gcc|make|nanopb|curl|xz-utils)(:[a-z0-9]+)?	' "$image/packages" ||
         fail "what the terminal is built with is in the runtime image"

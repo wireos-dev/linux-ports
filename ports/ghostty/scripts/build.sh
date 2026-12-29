@@ -98,11 +98,11 @@ chmod -R u=rwX,go=rX "$out/usr/share/ghostty" "$out/usr/share/doc/ghostty-themes
 
 # The declaration of the settings, settings.json of the port, draws a
 # preview of each theme it lists from the theme's colors, and
-# scripts/settings.sh writes it. It must be what that makes of these
+# scripts/make-settings.sh writes it. It must be what that makes of these
 # themes, so that every preview is of the theme the image has.
-"$PORT_DIR/scripts/settings.sh" /opt/ghostty-themes/themes > "$build/settings.json"
+"$PORT_DIR/scripts/make-settings.sh" /opt/ghostty-themes/themes > "$build/settings.json"
 cmp -s "$build/settings.json" "$PORT_DIR/settings.json" || {
-    echo "ghostty: settings.json is not what scripts/settings.sh makes of the themes:" \
-        "run ports/ghostty/scripts/settings.sh on them, as it says" >&2
+    echo "ghostty: settings.json is not what scripts/make-settings.sh makes of the themes:" \
+        "run ports/ghostty/scripts/make-settings.sh on them, as it says" >&2
     exit 1
 }

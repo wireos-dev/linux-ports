@@ -1,20 +1,20 @@
 # shellcheck shell=bash
 # Sourced by tests/run.sh: the generator of ghostty's declaration of its
-# settings, ports/ghostty/scripts/settings.sh, on themes made here.
+# settings, ports/ghostty/scripts/make-settings.sh, on themes made here.
 
 # Makes a directory of themes, $case_dir/themes, with a file for each
 # theme the generator lists, which sets nothing but where $1 says.
 make_themes() {
     local theme
     mkdir -p "$case_dir/themes"
-    sed -n '/^themes=(/,/^)/p' "$repository/ports/ghostty/scripts/settings.sh" |
+    sed -n '/^themes=(/,/^)/p' "$repository/ports/ghostty/scripts/make-settings.sh" |
         grep -o '"[^"]*"' | tr -d '"' | while read -r theme; do
         : > "$case_dir/themes/$theme"
     done
 }
 
 settings() {
-    "$repository/ports/ghostty/scripts/settings.sh" "$@"
+    "$repository/ports/ghostty/scripts/make-settings.sh" "$@"
 }
 
 # The preview of the theme $1 in the declaration $2: its line.

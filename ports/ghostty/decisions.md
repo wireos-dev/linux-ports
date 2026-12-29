@@ -326,7 +326,7 @@ menu keeps the font size alone.
   green, `todo` red, `notes` yellow, `art` magenta); and `user$` with
   `vim` selected in the selection colors, before a cursor in the
   cursor color. What a theme does not set is Ghostty's: a selection
-  inverts the foreground and the background. `scripts/settings.sh`
+  inverts the foreground and the background. `scripts/make-settings.sh`
   writes `settings.json` from the themes, and the recipe refuses a
   `settings.json` that is not what it makes of the build image's
   themes, so that a preview is always of the theme the image has.

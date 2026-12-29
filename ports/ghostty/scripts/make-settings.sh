@@ -2,7 +2,7 @@
 # Writes the Terminal's declaration of its settings, settings.json of
 # the port, to standard output, from the directory of Ghostty's themes:
 #
-#   ports/ghostty/scripts/settings.sh THEMES > ports/ghostty/settings.json
+#   ports/ghostty/scripts/make-settings.sh THEMES > ports/ghostty/settings.json
 #
 # THEMES is where the build image has the themes,
 # /opt/ghostty-themes/themes, or /usr/share/ghostty/themes of the
@@ -42,7 +42,7 @@ default_foreground="#ffffff"
 default_palette=("#1d1f21" "#cc6666" "#b5bd68" "#f0c674" "#81a2be" "#b294bb" "#8abeb7" "#c5c8c6")
 
 die() {
-    echo "settings.sh: $*" >&2
+    echo "make-settings.sh: $*" >&2
     exit 1
 }
 
