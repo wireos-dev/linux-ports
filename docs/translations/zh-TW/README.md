@@ -38,6 +38,7 @@ registry 和 `scripts/make-ports.sh linux-ports/st` 中都這樣稱呼它，為�
 | `ports/NAME/Containerfile` | 這個 port 用來建置和執行的 container image，可省略：`build` 和 `runtime` 兩個 stage，都以 base image 為基礎 |
 | `ports/NAME/scripts/build.sh` | 這個 port 的 build recipe，可省略 |
 | `ports/NAME/README.md` | 這個 port 改了什麼，以及原因 |
+| `ports/NAME/settings.json` | port 的設定的宣告，可省略：WireOS 的 Settings app 顯示什麼，以及 launcher service 如何把設定寫進 port 自己的設定檔。它會被複製到匯出的 image 的 `manifest.toml` 旁邊，由 WireOS 檢查（[WireOS 的 design decision 31](https://github.com/wireos-dev/wireos/blob/main/docs/design-decisions.md)） |
 | `ports/NAME/decisions.md` | 只關於這個 port 的決定，連同考慮過的其他做法與理由；有決定時才有 |
 
 其餘是機制本身：
@@ -45,7 +46,7 @@ registry 和 `scripts/make-ports.sh linux-ports/st` 中都這樣稱呼它，為�
 | 路徑 | 內容 |
 |---|---|
 | `scripts/port.sh` | 處理單一 port：`fetch`、`patch`、`save`、`status`、`image`、`build`、`rebase`、`new`，以及下文提到的其他子命令。每個子命令是 `scripts/lib/` 中的一個檔案 |
-| `lib/` | port 共用的東西。`lib/viewwire-c` 是給以 C 撰寫的 port 使用的 ViewWire protocol：message 是在建置 port 時由 ViewWire 的 `.proto` 檔產生的。`lib/wireos-c` 是給 C port 使用的 WireOS system channel，用於 app 的選單 |
+| `lib/` | port 共用的東西。`lib/viewwire-c` 是給以 C 撰寫的 port 使用的 ViewWire protocol：message 是在建置 port 時由 ViewWire 的 `.proto` 檔產生的。`lib/wireos-c` 是給 C port 使用的 WireOS system channel，用於 app 的選單和設定 |
 | `base/` | 每個 port 的 image 共同的 base image：`base.toml` 以 image 的 digest 和 snapshot 的時間固定 Debian 的版本，`Containerfile` 用來建置它 |
 | `scripts/rootfs.sh` | 把 image 的封存檔做成目錄中的 root file system；由 `scripts/port.sh build` 呼叫 |
 | `scripts/build.sh [--force] DIR [NAME...]`、`scripts/check.sh`、`scripts/clean.sh`、`scripts/set-version.sh VERSION` | WireOS 用來建置、檢查、清理每個 repository，並賦予它系統版本的四個 script。對這個 repository，WireOS 還會呼叫 `scripts/build.sh --list DIR`，並在移除自己的 `out/` 之前呼叫 `scripts/port.sh unsaved` |
@@ -260,7 +261,7 @@ patch 並建置它們的 image，所以第一次執行會使用網路。
 
 | Input | 內容 |
 |---|---|
-| port 本身 | `ports/NAME/`：`port.toml`、`patches/`、`files/`、`Containerfile` 和 `scripts/` |
+| port 本身 | `ports/NAME/`：`port.toml`、`patches/`、`files/`、`Containerfile`、`scripts/` 和 `settings.json` |
 | base | `base/` |
 | port 共用的東西 | `lib/` |
 | protocol | ViewWire 的 `proto/`，也就是交給 recipe 的那一份 |
@@ -301,7 +302,7 @@ service 如何使用 image，見 [docs/images.md](../../images.md)；簡述如�
   sandbox 的 `/`；`manifest.toml` 記錄程式、執行時使用的 UID 和 GID、
   image、base 以及 snapshot；`packages` 列出其中每個 Debian 套件及其版本；
   `files` 列出每個檔案及其 SHA-256；`setuid` 列出被移除 setuid 或 setgid
-  位元的檔案。base 只匯出一次，放在 `DIR/images/linux-ports/base/`；port 的 image 中
+  位元的檔案；port 有 `settings.json` 時，也會有它。base 只匯出一次，放在 `DIR/images/linux-ports/base/`；port 的 image 中
   與 base 相同的檔案，是指向 base 的 hard link：不論有多少 port，在磁碟上
   和 page cache 中都只有一份。
 - **有 image 的 port 不會在 `DIR/bin` 中放任何東西**：WireOS 會以主機

@@ -3,13 +3,24 @@
  *
  * The menu is data that WireOS's system UI draws, sent over the system
  * channel; when the user picks an item, the launcher service says
- * which. Nothing is kept: the home is a tmpfs, and the next Terminal
- * starts with the defaults again.
+ * which.
+ *
+ * Both are also WireOS's settings of the Terminal, fontSize and theme,
+ * which the user's settings keep and the Settings app changes. The
+ * launcher service writes them to CONFIG_PATH in the home, as Ghostty's
+ * configuration is written, and binds the file read-only: the Terminal
+ * starts with them. A pick in the menu sets the setting with
+ * settings.set; a change made in the Settings app, while the Terminal
+ * runs, arrives as settings.changed.
  */
 #include <ctype.h>
+#include <errno.h>
+#include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 #include "ghostty-vw.h"
 
@@ -247,4 +258,149 @@ settings_menu(ws_channel *ch, const Settings *settings)
 	menu[2].items = steps;
 	menu[2].nitems = 4;
 	return ws_menu_set(ch, menu, total > 1 ? 3 : 2);
+}
+
+/* --- WireOS's settings --- */
+
+/* The theme of a name, as the setting has it: "" for Ghostty's default,
+ * else the name of a theme file. Returns the index, or -1. */
+static int
+theme_index(const char *name)
+{
+	int i;
+
+	if (!*name)
+		return 0;
+	i = themes_find(&list, name);
+	return i < 0 ? -1 : i + 1;
+}
+
+/* The font size of an integer, which must be within the bounds, as the
+ * service has them: what is not is passed over. */
+static int
+font_setting(Settings *settings, long long size)
+{
+	if (size < FONT_MIN || size > FONT_MAX)
+		return CHANGED_NOTHING;
+	return font(settings, (float)size);
+}
+
+static int
+theme_setting(Settings *settings, const char *name)
+{
+	int i = theme_index(name);
+
+	return i < 0 ? CHANGED_NOTHING : theme(settings, i);
+}
+
+int
+settings_changed(Settings *settings, const ws_event *event)
+{
+	if (strcmp(event->method, "settings.changed"))
+		return CHANGED_NOTHING;
+	if (!strcmp(event->key, "fontSize") && event->value_kind == WS_VALUE_INTEGER)
+		return font_setting(settings, event->integer);
+	if (!strcmp(event->key, "theme") && event->value_kind == WS_VALUE_STRING)
+		return theme_setting(settings, event->text);
+	return CHANGED_NOTHING;
+}
+
+int
+settings_publish(ws_channel *ch, const Settings *settings, int what)
+{
+	int failed = 0;
+
+	if (what & CHANGED_FONT)
+		failed |= ws_settings_set_integer(ch, "fontSize", (long long)settings->font_size) < 0;
+	if (what & CHANGED_THEME)
+		failed |= ws_settings_set_string(ch, "theme", settings->theme ? theme_name(settings->theme) : "") < 0;
+	return failed ? -1 : 0;
+}
+
+/*
+ * The value of a line `name = value` of the configuration, in place:
+ * a number as it is, or a string in double quotes, with `\"` and `\\`
+ * for a quote and a backslash, which is unquoted. Returns NULL for a
+ * value that is not of either form.
+ */
+static char *
+config_value(char *value)
+{
+	char *in, *out;
+
+	if (*value != '"')
+		return strspn(value, "0123456789") == strlen(value) && *value ? value : NULL;
+	for (in = value + 1, out = value; *in && *in != '"'; in++) {
+		if (*in == '\\') {
+			in++;
+			if (*in != '"' && *in != '\\')
+				return NULL;
+		}
+		*out++ = *in;
+	}
+	if (*in != '"' || in[1])
+		return NULL;
+	*out = '\0';
+	return value;
+}
+
+int
+settings_config_parse(Settings *settings, const char *text, size_t len)
+{
+	char line[CONFIG_LINE_MAX + 1], *eq, *name, *value;
+	const char *p = text, *end = text + len, *nl;
+	size_t n;
+	int what = CHANGED_NOTHING, quoted;
+
+	while (p < end) {
+		nl = memchr(p, '\n', (size_t)(end - p));
+		n = (size_t)((nl ? nl : end) - p);
+		p += n + 1;
+		if (n > CONFIG_LINE_MAX || memchr(p - n - 1, '\0', n))
+			continue;
+		memcpy(line, p - n - 1, n);
+		line[n] = '\0';
+		if (line[0] == '#' || !(eq = strstr(line, " = ")))
+			continue;
+		*eq = '\0';
+		name = line;
+		quoted = eq[3] == '"';
+		if (!(value = config_value(eq + 3)))
+			continue;
+		if (!strcmp(name, "font-size") && !quoted && strlen(value) <= 3)
+			what |= font_setting(settings, atoll(value));
+		else if (!strcmp(name, "theme") && quoted)
+			what |= theme_setting(settings, value);
+	}
+	return what;
+}
+
+int
+settings_config(Settings *settings, const char *path)
+{
+	char text[CONFIG_FILE_MAX + 1];
+	struct stat st;
+	ssize_t got = 0;
+	size_t len = 0;
+	int fd;
+
+	if ((fd = open(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)) < 0)
+		return -1;
+	if (fstat(fd, &st) < 0 || !S_ISREG(st.st_mode) || st.st_size > CONFIG_FILE_MAX) {
+		close(fd);
+		return -1;
+	}
+	while (len <= CONFIG_FILE_MAX) {
+		got = read(fd, text + len, CONFIG_FILE_MAX + 1 - len);
+		if (got < 0 && errno == EINTR)
+			continue;
+		if (got <= 0)
+			break;
+		len += (size_t)got;
+	}
+	close(fd);
+	if (len > CONFIG_FILE_MAX || got < 0)
+		return -1;
+	settings_config_parse(settings, text, len);
+	return 0;
 }

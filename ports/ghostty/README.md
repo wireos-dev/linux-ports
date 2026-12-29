@@ -216,7 +216,8 @@ WireOS gives the Terminal the permission `menu`, and so a system
 channel on descriptor 3, which the port speaks with
 [`lib/wireos-c`](../../lib/wireos-c/README.md). It sets the app's menu
 as data, and WireOS's system UI draws it when the user taps the menu
-button of the bar; the port draws no settings of its own. When the user
+button of the bar; the port draws no settings of its own, and its
+choices are kept as WireOS's settings (below). When the user
 picks an item, the launcher service tells the port which, and the port
 sends the menu again as it is then. Started without a system channel,
 as by `tests/run-image.sh`, it has no menu, and takes the shortcuts
@@ -269,8 +270,44 @@ below itself, with Ctrl.
   formatting character, so that it can be a label; at most 4,096 are
   listed.
 
-Nothing is kept: the home is a tmpfs, so the next Terminal starts at
-15 with Ghostty's theme (WireOS's open question 9).
+## Settings
+
+The font size and the theme are also WireOS's settings of the
+Terminal, `fontSize` and `theme`, which the user's settings keep and
+WireOS's Settings app changes
+([WireOS's design decision 31](https://github.com/wireos-dev/wireos/blob/main/docs/design-decisions.md)).
+The port declares them in [`settings.json`](settings.json), which is
+copied beside the image's manifest: the size from 8 to 32, and the
+theme a choice among the files of `/usr/share/ghostty/themes`, which
+the launcher service lists, or "", Ghostty's default colors, which
+the Settings app calls "Ghostty's Colors".
+
+- **At start.** The launcher service writes the two, as Ghostty's
+  configuration is written, to a file outside the sandbox and binds it
+  read-only at `/home/app/.config/ghostty/config`:
+
+  ```
+  # Written by WireOS from the user's settings, which the Settings app changes.
+  font-size = 18
+  theme = "Nord"
+  ```
+
+  The port reads it as it starts, before it draws. A theme is in
+  double quotes, with `\"` and `\\` for a quote and a backslash; a
+  size out of bounds, a theme the image has not, a line over 1,100
+  bytes, a file over 4 KiB, a link, or anything but a regular file is
+  passed over, and the default stays.
+- **From the menu.** WireOS also gives the Terminal the permission
+  `settings`. A pick in the menu that changes the size or the theme
+  sends `settings.set` with the new value, so the next Terminal starts
+  with it and the Settings app shows it.
+- **From the Settings app.** While the Terminal runs, a change there
+  arrives as `settings.changed`, and the port applies it as it applies
+  a pick in the menu, and sends the menu again.
+
+The port reads nothing else of Ghostty's configuration; the file is
+Ghostty's format so that what the service writes is what Ghostty's
+own configuration would say.
 
 ## What is missing
 
@@ -282,7 +319,6 @@ Nothing is kept: the home is a tmpfs, so the next Terminal starts at
 | Images | The Kitty graphics protocol, which libghostty-vt decodes, is not drawn |
 | Fonts | One family, `monospace`, the display's; no ligatures |
 | Themes | No theme of the user's own: only the files of the image. Ghostty's `theme = light:X,dark:Y`, which follows the system's appearance, has nothing to follow |
-| Settings that last | The menu's font size and theme are lost when the Terminal closes |
 | IME and composition | What `KeyEvent.text` carries is entered; there is no preedit |
 | Focus | Mode 1004 never reports: the app is not told when it loses focus |
 

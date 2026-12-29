@@ -1,0 +1,28 @@
+{
+  "app": "linux-ports/ghostty",
+  "settings": [
+    {
+      "key": "fontSize",
+      "title": "Font Size",
+      "description": "The size of the terminal's text, in logical pixels.",
+      "type": "integer",
+      "minimum": 8,
+      "maximum": 32,
+      "default": 15
+    },
+    {
+      "key": "theme",
+      "title": "Theme",
+      "description": "The colors of the terminal, from Ghostty's themes.",
+      "type": "string",
+      "enumFrom": "/usr/share/ghostty/themes",
+      "enumDefaultTitle": "Ghostty's Colors",
+      "default": ""
+    }
+  ],
+  "adapter": {
+    "file": "/home/app/.config/ghostty/config",
+    "format": "key-value",
+    "names": { "fontSize": "font-size", "theme": "theme" }
+  }
+}

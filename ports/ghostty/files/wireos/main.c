@@ -333,12 +333,19 @@ static int
 system_receive(void)
 {
 	ws_event event;
-	int got = 0, state;
+	int got = 0, state, what;
 
 	state = ws_read(&sys);
 	while (ws_next_event(&sys, &event)) {
-		if (!strcmp(event.method, "menu.picked"))
-			got |= changed(settings_pick(&settings, event.id));
+		if (!strcmp(event.method, "menu.picked")) {
+			what = settings_pick(&settings, event.id);
+			/* The user's settings are what the menu set, for the next
+			 * Terminal and the Settings app. */
+			settings_publish(&sys, &settings, what);
+			got |= changed(what);
+		} else {
+			got |= changed(settings_changed(&settings, &event));
+		}
 	}
 	if (state != 1) {
 		/* The service is gone, or said what it does not say: the
@@ -598,6 +605,8 @@ main(int argc, char *argv[])
 	 * program that started this one, and is left alone. */
 	settings_themes(THEME_DIR);
 	settings = settings_default();
+	/* The user's settings, in the home, where WireOS put them. */
+	settings_config(&settings, CONFIG_PATH);
 	hassys = ws_open(&sys, WS_DESCRIPTOR) == 0;
 	run();
 	return 0;

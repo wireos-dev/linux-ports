@@ -40,6 +40,7 @@ which are not used yet.
 | `ports/NAME/files/` | The files upstream does not have, added to the source as a whole |
 | `ports/NAME/Containerfile` | The container images the port is built in and runs in, optional: the stages `build` and `runtime`, each on the base image |
 | `ports/NAME/scripts/build.sh` | The build recipe of the port, optional |
+| `ports/NAME/settings.json` | The declaration of the port's settings, optional: what WireOS's Settings app shows of it, and how the launcher service writes them in the port's own settings file. It is copied beside the exported image's `manifest.toml`, and WireOS checks it ([WireOS's design decision 31](https://github.com/wireos-dev/wireos/blob/main/docs/design-decisions.md)) |
 | `ports/NAME/README.md` | What the port changes, and why |
 | `ports/NAME/decisions.md` | The decisions about the port alone, with the alternatives and the reasons, where there are any |
 
@@ -48,7 +49,7 @@ The rest is the mechanism:
 | Path | Contents |
 |---|---|
 | `scripts/port.sh` | Works on one port: `fetch`, `patch`, `save`, `status`, `image`, `build`, `rebase`, `new`, and the others below. Each subcommand is a file of `scripts/lib/` |
-| `lib/` | What ports share. `lib/viewwire-c` is the ViewWire protocol for a port written in C: the messages are generated from ViewWire's `.proto` file when a port is built. `lib/wireos-c` is WireOS's system channel for one, for an app's menu |
+| `lib/` | What ports share. `lib/viewwire-c` is the ViewWire protocol for a port written in C: the messages are generated from ViewWire's `.proto` file when a port is built. `lib/wireos-c` is WireOS's system channel for one, for an app's menu and its settings |
 | `base/` | The base image that the images of every port start from: `base.toml` pins Debian by the digest of its image and by the time of its snapshot, and `Containerfile` builds it |
 | `scripts/rootfs.sh` | Makes a root file system in a directory of an image's archive; `scripts/port.sh build` calls it |
 | `scripts/build.sh [--force] DIR [NAME...]`, `scripts/check.sh`, `scripts/clean.sh`, `scripts/set-version.sh VERSION` | What WireOS builds, checks, and cleans every repository through, and gives it the version of the system with. Of this repository it also calls `scripts/build.sh --list DIR`, and `scripts/port.sh unsaved` before it removes its `out/` |
@@ -282,7 +283,7 @@ and says so. The inputs of a port are:
 
 | Input | What |
 |---|---|
-| The port | `ports/NAME/`: `port.toml`, `patches/`, `files/`, the `Containerfile`, and `scripts/` |
+| The port | `ports/NAME/`: `port.toml`, `patches/`, `files/`, the `Containerfile`, `scripts/`, and `settings.json` |
 | The base | `base/` |
 | What ports share | `lib/` |
 | The protocol | `proto/` of ViewWire, as the recipe is given it |
@@ -329,8 +330,9 @@ with an image; in short:
   launcher service gives the app's sandbox as `/`; `manifest.toml`,
   which names the program, the UID and GID it runs as, the images, the
   base, and the snapshot; `packages`, every Debian package in it with
-  its version; `files`, every file with its SHA-256; and `setuid`, the
-  files whose setuid or setgid bit was taken away. The base is exported
+  its version; `files`, every file with its SHA-256; `setuid`, the
+  files whose setuid or setgid bit was taken away; and `settings.json`,
+  the port's, if it has one. The base is exported
   once, to `DIR/images/linux-ports/base/`, and a file that a port's image has
   unchanged from the base is a hard link to it: one file on disk and in
   the page cache, for all ports.

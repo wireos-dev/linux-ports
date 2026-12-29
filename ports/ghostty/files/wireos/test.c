@@ -343,6 +343,102 @@ test_the_menu_is_sent_as_the_settings_are(void)
 	ws_free(&ch);
 }
 
+/* What the launcher service writes, and what WireOS's settings say. */
+/* Parses a literal, embedded NULs and all, into st. */
+#define PARSE(text) settings_config_parse(&st, text, sizeof(text) - 1)
+
+static void
+test_wireos_settings_are_read_and_set(void)
+{
+	Settings st = settings_default();
+	ws_event event;
+	ws_channel ch;
+	char buf[4096];
+	uint8_t prefix[4];
+	int pair[2];
+	size_t len;
+	FILE *f;
+	static const char config[] =
+		"# Written by WireOS from the user's settings, which the Settings app changes.\n"
+		"font-size = 18\n"
+		"theme = \"Nord\"\n";
+
+	CHECK(PARSE(config) == (CHANGED_FONT | CHANGED_THEME));
+	CHECK(st.font_size == 18 && st.theme == 4);
+	/* "" is Ghostty's default; a theme the list has not, a size out
+	 * of bounds or not whole, and what is not of the form, nothing. */
+	CHECK(PARSE("theme = \"\"") == CHANGED_THEME && st.theme == 0);
+	CHECK(PARSE("theme = \"Missing\"\nfont-size = 33\n") == CHANGED_NOTHING);
+	CHECK(PARSE("font-size = 7\nfont-size = 1.5\nfont-size = \"20\"\n") == CHANGED_NOTHING);
+	CHECK(PARSE("theme = Nord\ntheme=\"Nord\"\ntheme = \"Nord\" x\n") == CHANGED_NOTHING);
+	CHECK(PARSE("font-size = 0000000000000000020\n") == CHANGED_NOTHING);
+	CHECK(st.font_size == 18 && st.theme == 0);
+	/* Escapes, and a backslash before anything else is no value. */
+	CHECK(PARSE("theme = \"No\\rd\"\n") == CHANGED_NOTHING);
+	CHECK(PARSE("theme = \"Dr\\\"acula\"\n") == CHANGED_NOTHING);
+	CHECK(PARSE("theme = \"Dracula\\\\\"\n") == CHANGED_NOTHING);
+	CHECK(PARSE("theme = \"Zeta\"") == CHANGED_THEME && st.theme == 5);
+	/* A NUL in a line, or the last line cut, is passed over. */
+	CHECK(PARSE("theme = \"Nord\0\"\n") == CHANGED_NOTHING);
+
+	/* From a file, not through a link. */
+	f = fopen("config-test", "w");
+	CHECK(f && fputs(config, f) >= 0 && fclose(f) == 0);
+	st = settings_default();
+	CHECK(settings_config(&st, "config-test") == 0 && st.font_size == 18 && st.theme == 4);
+	CHECK(symlink("config-test", "config-link") == 0);
+	st = settings_default();
+	CHECK(settings_config(&st, "config-link") == -1 && st.font_size == FONT_DEFAULT);
+	CHECK(settings_config(&st, "no-such-config") == -1);
+	unlink("config-link");
+	unlink("config-test");
+
+	/* settings.changed, from the Settings app. */
+	memset(&event, 0, sizeof(event));
+	strcpy(event.method, "settings.changed");
+	strcpy(event.key, "theme");
+	event.value_kind = WS_VALUE_STRING;
+	strcpy(event.text, "Dracula");
+	CHECK(settings_changed(&st, &event) == CHANGED_THEME && st.theme == 3);
+	CHECK(st.colors.background == 0x282a36);
+	CHECK(settings_changed(&st, &event) == CHANGED_NOTHING);
+	strcpy(event.key, "fontSize");
+	CHECK(settings_changed(&st, &event) == CHANGED_NOTHING);
+	event.value_kind = WS_VALUE_INTEGER;
+	event.integer = 20;
+	CHECK(settings_changed(&st, &event) == CHANGED_FONT && st.font_size == 20);
+	event.integer = 40;
+	CHECK(settings_changed(&st, &event) == CHANGED_NOTHING && st.font_size == 20);
+	strcpy(event.method, "menu.picked");
+	event.integer = 10;
+	CHECK(settings_changed(&st, &event) == CHANGED_NOTHING);
+
+	/* A pick in the menu sets the setting. */
+	CHECK(socketpair(AF_UNIX, SOCK_STREAM, 0, pair) == 0);
+	CHECK(ws_open(&ch, pair[0]) == 0);
+	CHECK(settings_publish(&ch, &st, CHANGED_FONT | CHANGED_THEME) == 0);
+	CHECK(read(pair[1], prefix, 4) == 4);
+	len = (size_t)prefix[0] | (size_t)prefix[1] << 8;
+	CHECK(len < sizeof(buf) && read(pair[1], buf, len) == (ssize_t)len);
+	buf[len < sizeof(buf) ? len : 0] = '\0';
+	CHECK(strstr(buf, "\"method\":\"settings.set\",\"params\":{\"key\":\"fontSize\",\"value\":20}") != NULL);
+	CHECK(read(pair[1], prefix, 4) == 4);
+	len = (size_t)prefix[0] | (size_t)prefix[1] << 8;
+	CHECK(len < sizeof(buf) && read(pair[1], buf, len) == (ssize_t)len);
+	buf[len < sizeof(buf) ? len : 0] = '\0';
+	CHECK(strstr(buf, "{\"key\":\"theme\",\"value\":\"Dracula\"}") != NULL);
+	settings_pick(&st, "theme.0");
+	CHECK(settings_publish(&ch, &st, CHANGED_THEME) == 0);
+	CHECK(read(pair[1], prefix, 4) == 4);
+	len = (size_t)prefix[0] | (size_t)prefix[1] << 8;
+	CHECK(len < sizeof(buf) && read(pair[1], buf, len) == (ssize_t)len);
+	buf[len < sizeof(buf) ? len : 0] = '\0';
+	CHECK(strstr(buf, "{\"key\":\"theme\",\"value\":\"\"}") != NULL);
+	close(pair[0]);
+	close(pair[1]);
+	ws_free(&ch);
+}
+
 /* A theme file as the archive has them, Dracula's. */
 static const char dracula[] =
 	"palette = 0=#21222c\n"
@@ -826,6 +922,7 @@ main(void)
 	settings_themes(themes_dir);
 	test_the_menu_and_the_shortcuts_set_the_settings();
 	test_the_menu_is_sent_as_the_settings_are();
+	test_wireos_settings_are_read_and_set();
 	test_a_theme_sets_the_default_colors();
 	remove_themes();
 	mouse_setup();

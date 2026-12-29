@@ -158,6 +158,30 @@ int settings_pick(Settings *settings, const char *id);
 int settings_shortcut(Settings *settings, const viewwire_v1_KeyEvent *event, int *changed);
 /* Sends the menu of the settings as they are. */
 int settings_menu(ws_channel *ch, const Settings *settings);
+
+/*
+ * WireOS's settings of the Terminal, fontSize and theme. The launcher
+ * service writes them in the home as CONFIG_PATH, `name = value` lines
+ * as Ghostty's configuration is, font-size and theme, which the
+ * Terminal reads as it starts; a line longer than CONFIG_LINE_MAX, or a
+ * file larger than CONFIG_FILE_MAX, is not read.
+ */
+#define CONFIG_PATH ".config/ghostty/config"
+#define CONFIG_LINE_MAX 1100
+#define CONFIG_FILE_MAX 4096
+/* Takes the configuration of len bytes, which need not end in a NUL:
+ * a font size within the bounds, and a theme the list has, or "" for
+ * Ghostty's default. Returns what changed. */
+int settings_config_parse(Settings *settings, const char *text, size_t len);
+/* Reads the configuration at path: 0, or -1 if it is not a regular file
+ * that can be read, which leaves the settings as they are. */
+int settings_config(Settings *settings, const char *path);
+/* Takes the event settings.changed, which may say that the user changed
+ * fontSize or theme in the Settings app. Returns what changed. */
+int settings_changed(Settings *settings, const ws_event *event);
+/* Sets fontSize, theme, or both, as what says changed in the menu, with
+ * settings.set. Returns 0, or -1 if a request could not be sent. */
+int settings_publish(ws_channel *ch, const Settings *settings, int what);
 /* Sets the terminal's default colors to those of a theme: what it does
  * not set is Ghostty's default, and libghostty-vt's palette. */
 void theme_apply(GhosttyTerminal terminal, const ThemeColors *theme);
