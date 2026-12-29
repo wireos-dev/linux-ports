@@ -253,6 +253,31 @@ setuid"
     [ ! -e "$PORTS_WORK_DIR/demo/install" ] || fail "install/ is still there"
 }
 
+test_build_exports_the_declaration_of_the_settings() {
+    start_port
+    fake_podman
+    write_image_port
+    port image demo
+    local image=$case_dir/out/images/linux-ports/demo
+    printf '{"app": "linux-ports/demo", "settings": []}\n' > "$PORTS_DIR/demo/settings.json"
+    port build demo "$case_dir/out"
+    must_equal "$(cat "$image/settings.json")" '{"app": "linux-ports/demo", "settings": []}'
+    must_equal "$(stat -c %a "$image/settings.json")" 644
+
+    # Not through a link, and not one too large for WireOS to read.
+    rm "$PORTS_DIR/demo/settings.json"
+    ln -s /etc/passwd "$PORTS_DIR/demo/settings.json"
+    must_fail port build demo "$case_dir/out"
+    must_contain "settings.json is not a regular file"
+    rm "$PORTS_DIR/demo/settings.json"
+    head -c 32769 /dev/zero > "$PORTS_DIR/demo/settings.json"
+    must_fail port build demo "$case_dir/out"
+    must_contain "settings.json is not a regular file of at most 32 KiB"
+    rm "$PORTS_DIR/demo/settings.json"
+    port build demo "$case_dir/out"
+    [ ! -e "$image/settings.json" ] || fail "a declaration that is gone is still exported"
+}
+
 test_build_fails_without_the_program() {
     start_port
     fake_podman

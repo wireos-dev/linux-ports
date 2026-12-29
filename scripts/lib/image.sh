@@ -264,6 +264,17 @@ export_port() {
         die "the image of $name has no program $port_program, which port.toml names"
     fi
     "$scripts/rootfs.sh" link "$1/images/$repository_name/base" "$dir.new" > /dev/null
+    # The declaration of the port's settings, which WireOS reads beside
+    # the manifest, and checks: a regular file of the port, copied as
+    # it is.
+    if [ -e "$port_dir/settings.json" ] || [ -L "$port_dir/settings.json" ]; then
+        if [ -L "$port_dir/settings.json" ] || [ ! -f "$port_dir/settings.json" ] ||
+            [ "$(stat -c %s "$port_dir/settings.json")" -gt 32768 ]; then
+            die "$name: settings.json is not a regular file of at most 32 KiB"
+        fi
+        cp "$port_dir/settings.json" "$dir.new/settings.json"
+        chmod 0644 "$dir.new/settings.json"
+    fi
     write_manifest "$dir.new" "$runtime_image" "name = \"$name\"" "program = \"$port_program\"" \
         "commit = \"$port_commit\"" "source_sha256 = \"$port_sha256\"" \
         "inputs_sha256 = \"$(inputs_digest)\""

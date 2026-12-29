@@ -115,6 +115,7 @@ The machine needs no compiler and no header.
 | `OUT/images/linux-ports/NAME/packages` | Every Debian package in the image: `NAME TAB VERSION TAB ARCHITECTURE`, in order |
 | `OUT/images/linux-ports/NAME/files` | Every directory, symbolic link, and file: `TYPE TAB MODE TAB WHAT TAB PATH`, where `WHAT` is a file's SHA-256 or a link's target |
 | `OUT/images/linux-ports/NAME/setuid` | The paths that had the setuid or setgid bit, which was taken away |
+| `OUT/images/linux-ports/NAME/settings.json` | The port's declaration of its settings, `ports/NAME/settings.json` as it is, if the port has one. WireOS reads and checks it, and nothing in the sandbox sees it |
 
 Nothing is put in `OUT/bin`. WireOS starts a program of `out/bin` on
 the machine's own `/usr`, which is not where a port runs.
@@ -278,7 +279,7 @@ This is what the launcher service has to do to start the app of
 `out/images/linux-ports/NAME`. `tests/run-image.sh` does exactly this, and the
 image tests start `st` with it. The arguments are those of
 `crates/wireos-launcher/src/sandbox.rs` for an app that is a program
-on the machine, with five changes.
+on the machine, with six changes.
 
 ```sh
 bwrap \
@@ -294,6 +295,7 @@ bwrap \
     --proc /proc --dev /dev \
     --remount-ro /dev \
     --size BYTES --tmpfs HOME \
+    [--ro-bind FILE PATH]... \
     --chdir / -- PROGRAM
 ```
 
@@ -345,6 +347,16 @@ what that lets a shell do is in
    name of the machine that runs the launcher service. The launcher
    service now passes it for every app; no app showed the leak before
    a shell was one.
+
+6. `--ro-bind FILE PATH`, after the tmpfs, once for each file the
+   launcher service gives the app: today the settings file of a port
+   whose `settings.json` has an adapter, written by the service from
+   the user's settings, outside the sandbox, mode 0400, and bound
+   read-only at the adapter's path in the home, such as
+   `/home/app/.config/ghostty/config`. The path must be in the home,
+   so that it is on the tmpfs, and the app can read the file and
+   neither change nor replace it. An app without settings has none.
+   `tests/run-image.sh` gives none.
 
 `--remount-ro /` is no longer needed, since `/` is a read-only bind
 mount and not bubblewrap's tmpfs; it does no harm. `/proc` and `/dev`
