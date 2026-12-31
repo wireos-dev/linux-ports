@@ -31,6 +31,7 @@
 #include <string.h>
 
 #include "ghostty-vw.h"
+#include "input.h"
 
 /* The width of a key, and the inset of its cap from the edges of the
  * area that a finger hits. Apple's Human Interface Guidelines ask for
@@ -48,15 +49,6 @@
 #define LABEL_WORD 14.0f
 #define LABEL_GLYPH 18.0f
 
-/* Logical pixels a finger may move between pressing and lifting and
- * still tap a key; further, it drags the row. The same as the web
- * display's TAP_SLOP, for a tap on the terminal. */
-#define TAP_SLOP 10.0
-/* A held key repeats after REPEAT_DELAY_MS, every REPEAT_INTERVAL_MS:
- * the X server's default autorepeat, 660 ms and 25 a second, as
- * `xset q` shows it. */
-#define REPEAT_DELAY_MS 660.0
-#define REPEAT_INTERVAL_MS 40.0
 
 /* The colors, fixed whatever the theme, as a soft keyboard's are: the
  * row is part of the keyboard more than of the screen. A shade under
@@ -290,7 +282,7 @@ keybar_pointer(GhosttyTerminal terminal, const viewwire_v1_PointerEvent *e, doub
 	case viewwire_v1_PointerEvent_Phase_PHASE_MOVE:
 		if (!k.pressing || e->pointer_id != k.pointer)
 			return KEYBAR_NOT_MINE;
-		if (!k.dragging && (e->x - k.downx > TAP_SLOP || k.downx - e->x > TAP_SLOP)) {
+		if (!k.dragging && (e->x - k.downx > mouse_slop() || k.downx - e->x > mouse_slop())) {
 			/* A drag: no key is typed, and the row follows. */
 			k.dragging = 1;
 			k.dirty = 1;

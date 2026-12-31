@@ -550,8 +550,9 @@ def test_a_program_that_asks_gets_mouse_reports(t):
 def test_a_tap_that_moves_a_little_selects_nothing(t):
     """A finger moves a few pixels during a tap: from the right of the
     cell of the h to the left of the next, across the cells' border,
-    but less than SELECT_SLOP in files/wireos/mouse.c, it selects
-    nothing."""
+    but less than TAP_SLOP_FALLBACK in files/wireos/input.h, used while
+    the display sends no tap slop, it selects nothing. Once the display
+    says that a finger's tap moves less, it is a drag that selects."""
     t.wait_text(PROMPT)
     t.line("echo hello world")
     t.wait(lambda: prompt_is_last(t) and len(t.screen()) == 3, "the output")
@@ -562,6 +563,19 @@ def test_a_tap_that_moves_a_little_selects_nothing(t):
     t.pointer("UP", 1, row, across=0.2)
     t.settle(0.3)
     equal([r.text for r in t.runs() if r.bg == FOREGROUND], [])
+    message = t.pb.DisplayToApp()
+    message.capabilities.CopyFrom(capabilities(t.pb))
+    # Less than the cell that the press then moves, from the left half
+    # of the h's cell to the left half of the next, which selects the h
+    # once it drags; still less than the fallback.
+    message.capabilities.touch_tap_slop = 2
+    t.send(message)
+    # Not a double click with the tap before.
+    time.sleep(0.6)
+    t.pointer("DOWN", 0, row, buttons=1, across=0.3)
+    t.pointer("MOVE", 1, row, buttons=1, across=0.3)
+    t.pointer("UP", 1, row, across=0.3)
+    t.wait(lambda: any(run.bg == FOREGROUND for run in t.runs()), "the selection")
 
 
 def test_a_drag_selects_in_the_selection_colors(t):

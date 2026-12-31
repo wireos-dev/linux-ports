@@ -14,6 +14,7 @@
 #include <string.h>
 
 #include "ghostty-vw.h"
+#include "input.h"
 
 vw_conn conn;
 static int failures;
@@ -876,6 +877,64 @@ test_the_primary_button_selects(void)
 	CHECK(!strcmp(sent(), ""));
 }
 
+/* Whether a press of the primary button in row, moved dx logical
+ * pixels to the right, drags a selection. Each row is a press far from
+ * the last, so that none is a double click. */
+static int
+drags(int row, float dx)
+{
+	viewwire_v1_PointerEvent e = viewwire_v1_PointerEvent_init_zero;
+	int dragged;
+
+	e.pointer_id = 1;
+	e.layer_id = 1;
+	e.x = BORDER + 4;
+	e.y = BORDER + row * G.ch + 9;
+	e.phase = viewwire_v1_PointerEvent_Phase_PHASE_DOWN;
+	e.buttons = 1;
+	mouse_pointer(term, G, &e);
+	e.phase = viewwire_v1_PointerEvent_Phase_PHASE_MOVE;
+	e.x += dx;
+	dragged = mouse_pointer(term, G, &e);
+	e.phase = viewwire_v1_PointerEvent_Phase_PHASE_UP;
+	e.buttons = 0;
+	mouse_pointer(term, G, &e);
+	mouse_typed(term);
+	return dragged;
+}
+
+/* A press selects only once it has moved past the display's line for a
+ * finger's tap, or past input.h's fallback from a display that does not
+ * say, or from one that tells touches apart no differently, past its
+ * line for any pointer. */
+static void
+test_a_selection_starts_past_the_display_s_tap_slop(void)
+{
+	viewwire_v1_Capabilities caps = viewwire_v1_Capabilities_init_zero;
+
+	ghostty_terminal_reset(term);
+	vt("one\r\ntwo\r\nthree\r\nfour\r\nfive\r\nsix\r\nseven");
+	mouse_capabilities(NULL);
+	CHECK(mouse_slop() == TAP_SLOP_FALLBACK);
+	CHECK(!drags(0, TAP_SLOP_FALLBACK));
+	CHECK(drags(1, TAP_SLOP_FALLBACK + 1));
+	caps.screen_pixels_per_logical_pixel = 2;
+	caps.has_tap_slop = true;
+	caps.tap_slop = 4;
+	caps.has_touch_tap_slop = true;
+	caps.touch_tap_slop = 20;
+	mouse_capabilities(&caps);
+	CHECK(!drags(2, 15));
+	CHECK(drags(3, 21));
+	caps.has_touch_tap_slop = false;
+	mouse_capabilities(&caps);
+	CHECK(drags(4, 6));
+	caps.has_tap_slop = false;
+	mouse_capabilities(&caps);
+	CHECK(!drags(5, 6));
+	mouse_capabilities(NULL);
+}
+
 /* --- The row of keys above a soft keyboard --- */
 
 /* A phone's viewport, upright, with a soft keyboard below it: the
@@ -1054,6 +1113,32 @@ test_a_finger_taps_drags_and_holds_the_row(void)
 	keybar_place(PHONE_W, PHONE_H, 0);
 }
 
+/* A finger that moves less than the display's tap slop taps a key of
+ * the row; past it, the row is dragged. */
+static void
+test_the_row_is_dragged_past_the_display_s_tap_slop(void)
+{
+	viewwire_v1_Capabilities caps = viewwire_v1_Capabilities_init_zero;
+	float esc = key_x("Esc");
+
+	keybar_place(PHONE_W, PHONE_H, 1);
+	(void)sent();
+	finger(viewwire_v1_PointerEvent_Phase_PHASE_DOWN, esc, 0);
+	finger(viewwire_v1_PointerEvent_Phase_PHASE_MOVE, esc + 15, 20);
+	CHECK(finger(viewwire_v1_PointerEvent_Phase_PHASE_UP, esc + 15, 40) == 0);
+	CHECK(!strcmp(sent(), ""));
+	caps.screen_pixels_per_logical_pixel = 2;
+	caps.has_touch_tap_slop = true;
+	caps.touch_tap_slop = 20;
+	mouse_capabilities(&caps);
+	finger(viewwire_v1_PointerEvent_Phase_PHASE_DOWN, esc, 100);
+	finger(viewwire_v1_PointerEvent_Phase_PHASE_MOVE, esc + 15, 120);
+	CHECK(finger(viewwire_v1_PointerEvent_Phase_PHASE_UP, esc + 15, 140) == 1);
+	CHECK(!strcmp(sent(), "\033"));
+	mouse_capabilities(NULL);
+	keybar_place(PHONE_W, PHONE_H, 0);
+}
+
 int
 main(void)
 {
@@ -1079,10 +1164,12 @@ main(void)
 	test_the_wheel_is_the_cursor_keys_in_the_alternate_screen();
 	test_a_program_that_asks_gets_mouse_reports();
 	test_the_primary_button_selects();
+	test_a_selection_starts_past_the_display_s_tap_slop();
 	test_the_row_is_there_only_with_a_soft_keyboard();
 	test_the_row_s_keys_are_encoded_by_the_terminal_s_modes();
 	test_a_modifier_stays_on_until_it_is_tapped_again();
 	test_a_finger_taps_drags_and_holds_the_row();
+	test_the_row_is_dragged_past_the_display_s_tap_slop();
 	ghostty_terminal_free(term);
 	if (failures) {
 		fprintf(stderr, "%d check(s) failed\n", failures);

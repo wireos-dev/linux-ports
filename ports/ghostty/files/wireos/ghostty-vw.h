@@ -192,6 +192,13 @@ void theme_apply(GhosttyTerminal terminal, const ThemeColors *theme);
 /* --- mouse.c --- */
 
 void mouse_setup(void);
+/* Takes how far a finger may move and still tap from the display's
+ * capabilities, or NULL for none: the selection, and a drag of the row
+ * of keys, start only past it. */
+void mouse_capabilities(const viewwire_v1_Capabilities *caps);
+/* That distance, in logical pixels: the display's, or input.h's
+ * TAP_SLOP_FALLBACK. */
+float mouse_slop(void);
 /* Reports a pointer event to the program, if it asked for mouse
  * reports, or selects with it. Returns whether the screen changed. */
 int mouse_pointer(GhosttyTerminal terminal, Grid grid, const viewwire_v1_PointerEvent *event);

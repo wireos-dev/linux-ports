@@ -31,15 +31,15 @@ settings.o: settings.c ghostty-vw.h
 	$(CC) $(VWCFLAGS) -c settings.c
 theme.o: theme.c ghostty-vw.h
 	$(CC) $(VWCFLAGS) -c theme.c
-mouse.o: mouse.c ghostty-vw.h
+mouse.o: mouse.c ghostty-vw.h input.h
 	$(CC) $(VWCFLAGS) -c mouse.c
-keybar.o: keybar.c ghostty-vw.h
+keybar.o: keybar.c ghostty-vw.h input.h
 	$(CC) $(VWCFLAGS) -c keybar.c
 
 ghostty-vw: $(OBJ)
 	$(CC) -o $@ $(OBJ) $(LIBS) $(LDFLAGS)
 
-test: test.c keys.o screen.o settings.o theme.o mouse.o keybar.o
+test: test.c input.h keys.o screen.o settings.o theme.o mouse.o keybar.o
 	$(CC) $(VWCFLAGS) -o $@ test.c keys.o screen.o settings.o theme.o mouse.o keybar.o $(LIBS) $(LDFLAGS)
 
 check: ghostty-vw test

@@ -21,19 +21,16 @@
 #include <time.h>
 
 #include "ghostty-vw.h"
+#include "input.h"
 
-/* Two presses this close in time, and in pixels, are a double click. */
-#define REPEAT_NS 500000000ull
-#define REPEAT_PX 6.0
 /* Logical pixels that a press must move before it drags a selection:
  * a finger moves a few during a tap, and a tap that crossed into the
- * next cell selected it. ViewWire's web display takes a press that
- * moved no more than this as a tap (TAP_SLOP in its onscreen.rs), and
- * the platforms' touch slops are near it: Android's ViewConfiguration,
- * 8 dp, and UIKit's pan, which starts after about 10 points. A mouse
- * gets it too, since the protocol does not say which pointer pressed;
- * a selection of one cell is then a drag across more than one. */
-#define SELECT_SLOP 10.0
+ * next cell selected it. The display's own line for a finger's tap,
+ * which brings up the keyboard, so that such a tap selects nothing;
+ * TAP_SLOP_FALLBACK from a display that does not say. A mouse gets it
+ * too, since the protocol does not say which pointer pressed; a
+ * selection of one cell is then a drag across more than one. */
+static float select_slop = TAP_SLOP_FALLBACK;
 
 static GhosttyMouseEncoder encoder;
 static GhosttyMouseEvent mouse;
@@ -44,9 +41,21 @@ static GhosttySelectionGestureEvent press, drag, release;
 static int selecting;
 static double pending_x, pending_y;
 /* Where the selecting press went down, and whether it has moved past
- * SELECT_SLOP since. */
+ * select_slop since. */
 static double press_x, press_y;
 static int dragged;
+
+void
+mouse_capabilities(const viewwire_v1_Capabilities *caps)
+{
+	select_slop = vw_touch_tap_slop(caps, TAP_SLOP_FALLBACK);
+}
+
+float
+mouse_slop(void)
+{
+	return select_slop;
+}
 
 void
 mouse_setup(void)
@@ -264,7 +273,7 @@ selection_event(GhosttyTerminal t, Grid g, const viewwire_v1_PointerEvent *e)
 	case viewwire_v1_PointerEvent_Phase_PHASE_MOVE:
 		if (!selecting)
 			return 0;
-		if (!dragged && hypot(e->x - press_x, e->y - press_y) <= SELECT_SLOP)
+		if (!dragged && hypot(e->x - press_x, e->y - press_y) <= select_slop)
 			return 0;
 		dragged = 1;
 		memset(&geometry, 0, sizeof(geometry));

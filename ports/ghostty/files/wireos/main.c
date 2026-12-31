@@ -393,6 +393,7 @@ handle(const viewwire_v1_DisplayToApp *event)
 	case viewwire_v1_DisplayToApp_capabilities_tag:
 		caps = event->body.capabilities;
 		hascaps = 1;
+		mouse_capabilities(&caps);
 		if (vw >= 1)
 			resize();
 		return 1;
@@ -513,6 +514,7 @@ run(void)
 
 	setup();
 	mouse_setup();
+	mouse_capabilities(hascaps ? &caps : NULL);
 	screen_setup(term, keybar_setup());
 	resize();
 	spawn();
