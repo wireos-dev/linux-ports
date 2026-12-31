@@ -98,7 +98,8 @@ int vw_decode_event(const uint8_t *data, size_t len, viewwire_v1_DisplayToApp *e
  * known phases, and in a key event the strings without control
  * characters, as valid UTF-8, with a key of at least one byte; in
  * capabilities, feature names and font families as the protocol names
- * them, none twice, and metrics within their bounds; in a text size, a
+ * them, none twice, metrics within their bounds, and tap slops greater
+ * than 0 and at most 64; in a text size, a
  * layer that is not 0 and a baseline within the height.
  */
 int vw_event_valid(const viewwire_v1_DisplayToApp *event);
@@ -110,6 +111,19 @@ int vw_has_feature(const viewwire_v1_Capabilities *caps, const char *name);
  * "monospace", or NULL if it gave none. */
 const viewwire_v1_FontMetrics *vw_font_metrics(const viewwire_v1_Capabilities *caps,
                                                const char *family);
+
+/* How far, in logical pixels, a pointer of any kind may move between
+ * going down and up and still be a tap to the display: its
+ * Capabilities.tap_slop, or fallback if caps is NULL or the display
+ * sends none. */
+float vw_tap_slop(const viewwire_v1_Capabilities *caps, float fallback);
+
+/* How far, in logical pixels, a finger or a pen may move and still be a
+ * tap to the display, which brings up its soft keyboard: its
+ * Capabilities.touch_tap_slop, else its tap_slop, else fallback. A
+ * program that must not drag on what the display takes for a finger's
+ * tap waits for this: a pointer event does not say its kind. */
+float vw_touch_tap_slop(const viewwire_v1_Capabilities *caps, float fallback);
 
 /* A layer ID that is not in use: never 0, unless there is none left. */
 uint32_t vw_new_id(vw_conn *c);

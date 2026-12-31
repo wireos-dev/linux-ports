@@ -97,7 +97,10 @@ Everything read from the descriptor is untrusted.
   button, at most 31, with `PHASE_BUTTON_DOWN` and `PHASE_BUTTON_UP`,
   and none with the other phases; a `WheelEvent` names a layer and a
   known delta mode.
-  `vw_has_feature` and `vw_font_metrics` read capabilities so checked.
+  `vw_has_feature` and `vw_font_metrics` read capabilities so checked,
+  and `vw_tap_slop` and `vw_touch_tap_slop` how far a pointer may move
+  and still be a tap to the display, or the program's own number for a
+  display that does not say.
 - A transaction is at most 16 MiB, and at most `max_pending`, 64 MiB,
   wait for a display that does not read: `vw_commit` fails beyond
   that, and the program decides what then.

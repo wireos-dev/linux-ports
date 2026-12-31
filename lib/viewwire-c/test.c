@@ -488,6 +488,32 @@ test_capabilities_and_text_sizes_are_validated(void)
 	mono = vw_font_metrics(&got.body.capabilities, "monospace");
 	CHECK(mono && mono->zero_advance == 0.6f && mono->line_height == 1.2f);
 	CHECK(!vw_font_metrics(&got.body.capabilities, "serif"));
+	/* A display older than the tap slops sends none. */
+	CHECK(vw_tap_slop(&got.body.capabilities, 3) == 3);
+	CHECK(vw_touch_tap_slop(&got.body.capabilities, 12) == 12);
+	CHECK(vw_touch_tap_slop(NULL, 12) == 12);
+
+	event = capabilities();
+	event.body.capabilities.has_tap_slop = true;
+	event.body.capabilities.tap_slop = 4;
+	event.body.capabilities.has_touch_tap_slop = true;
+	event.body.capabilities.touch_tap_slop = 10;
+	len = encode_event(&event, buf, sizeof(buf));
+	CHECK(vw_decode_event(buf, len, &got) == 1);
+	CHECK(vw_tap_slop(&got.body.capabilities, 3) == 4);
+	CHECK(vw_touch_tap_slop(&got.body.capabilities, 12) == 10);
+	/* Without a touch slop, a touch is a pointer like any other. */
+	got.body.capabilities.has_touch_tap_slop = false;
+	CHECK(vw_touch_tap_slop(&got.body.capabilities, 12) == 4);
+	event.body.capabilities.tap_slop = 0;
+	CHECK(!vw_event_valid(&event));
+	event.body.capabilities.tap_slop = 4;
+	event.body.capabilities.touch_tap_slop = 65;
+	CHECK(!vw_event_valid(&event));
+	event.body.capabilities.touch_tap_slop = NAN;
+	CHECK(!vw_event_valid(&event));
+	event.body.capabilities.touch_tap_slop = 64;
+	CHECK(vw_event_valid(&event));
 
 	event = capabilities();
 	strcpy(event.body.capabilities.features[1], "Keys");

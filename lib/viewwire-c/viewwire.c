@@ -222,6 +222,17 @@ family_name(const char *s)
 	return i > 0;
 }
 
+/* The largest tap slop, in logical pixels: MAX_TAP_SLOP of ViewWire's
+ * crates/viewwire-protocol/src/capabilities.rs. */
+#define MAX_TAP_SLOP 64.0f
+
+/* Whether a tap slop is greater than 0 and at most MAX_TAP_SLOP. */
+static int
+slop_valid(float slop)
+{
+	return slop > 0 && finite_within(slop, 0, MAX_TAP_SLOP);
+}
+
 static int
 capabilities_valid(const viewwire_v1_Capabilities *caps)
 {
@@ -244,6 +255,9 @@ capabilities_valid(const viewwire_v1_Capabilities *caps)
 	if (caps->has_screen_pixels_per_inch &&
 	    (!(caps->screen_pixels_per_inch > 0) ||
 	     !finite_within(caps->screen_pixels_per_inch, 0, 10000)))
+		return 0;
+	if ((caps->has_tap_slop && !slop_valid(caps->tap_slop)) ||
+	    (caps->has_touch_tap_slop && !slop_valid(caps->touch_tap_slop)))
 		return 0;
 	for (i = 0; i < caps->fonts_count; i++) {
 		font = &caps->fonts[i];
@@ -287,6 +301,23 @@ vw_font_metrics(const viewwire_v1_Capabilities *caps, const char *family)
 			return &caps->fonts[i];
 	}
 	return NULL;
+}
+
+/* How far a pointer may move and still be a tap, as the display says. */
+float
+vw_tap_slop(const viewwire_v1_Capabilities *caps, float fallback)
+{
+	return caps && caps->has_tap_slop ? caps->tap_slop : fallback;
+}
+
+/* How far a finger or a pen may: a display that sends no touch slop but
+ * a tap slop tells touches apart no differently. */
+float
+vw_touch_tap_slop(const viewwire_v1_Capabilities *caps, float fallback)
+{
+	if (caps && caps->has_touch_tap_slop)
+		return caps->touch_tap_slop;
+	return vw_tap_slop(caps, fallback);
 }
 
 /* The primary button goes with PHASE_DOWN and PHASE_UP, any other with
