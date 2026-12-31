@@ -911,6 +911,19 @@ def test_the_terminal_ends_when_the_shell_does(t):
     equal(t.close(), 0)
 
 
+def test_fewer_rows_keep_the_cursor_s_line_in_view(t):
+    """As when a soft keyboard comes up under a full screen: the rows
+    that no longer fit go into the scrollback, and the cursor's line,
+    the prompt after the output, stays on the last row."""
+    t.wait_text(PROMPT)
+    t.line("seq 1 200")
+    t.wait(lambda: prompt_is_last(t) and len(t.screen()) == 24, "a full screen")
+    t.viewport(724, 436 - 200)
+    t.settle(0.5)
+    t.wait(lambda: len(t.screen()) <= 13 and prompt_is_last(t), "the prompt on the last of fewer rows", 3)
+    equal(t.screen()[-2], "200")
+
+
 # The row of keys above a soft keyboard, as files/wireos/keybar.c lays it
 # out: 44 logical pixels high, keys 48 wide, from the left edge where the
 # row, 17 keys, is wider than the viewport.
