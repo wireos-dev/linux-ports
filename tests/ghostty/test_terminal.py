@@ -911,6 +911,53 @@ def test_the_terminal_ends_when_the_shell_does(t):
     equal(t.close(), 0)
 
 
+# The row of keys above a soft keyboard, as files/wireos/keybar.c lays it
+# out: 44 logical pixels high, keys 48 wide, from the left edge where the
+# row, 17 keys, is wider than the viewport.
+ROW_HEIGHT = 44
+KEY_WIDTH = 48
+
+
+def test_a_soft_keyboard_brings_the_row_of_keys_whose_ctrl_locks(t):
+    t.wait_text(PROMPT)
+    t.line("stty size")
+    t.wait_text("24 80")
+    row = t.scene.layers[t.scene.root].children[2]
+    equal(t.scene.layers[row].opacity, 0.0)
+    # A keyboard of 300 below: the row is shown, and the grid ends
+    # above it, (436 - 44 - 4) / 17.5 rows.
+    t.viewport(724, 436, soft_keyboard=300)
+    t.settle(0.3)
+    t.line("clear; stty size")
+    t.wait_text("22 80")
+    equal(t.scene.layers[row].opacity, 1.0)
+    equal(t.scene.layers[row].frame, (0.0, 436.0 - ROW_HEIGHT, 724.0, float(ROW_HEIGHT)))
+    # Ctrl stays on for c and d, which a shell in raw mode reads as ^C
+    # and ^D, and goes off when it is tapped again.
+    ctrl = (KEY_WIDTH * 1.5, 436 - ROW_HEIGHT / 2)
+    t.line("clear; stty raw -echo; head -c 2 | od -An -tx1; stty sane")
+    t.settle(0.3)
+    t.tap(*ctrl)
+    t.key("c", text="c")
+    t.key("d", text="d")
+    t.wait_text("03 04")
+    t.tap(*ctrl)
+    t.line("echo plain")
+    t.wait_text("plain")
+    # The left arrow of the row, and Esc, are keys of the terminal: the
+    # left arrow moves the cursor back over the line typed.
+    t.type("echo ab")
+    t.tap(KEY_WIDTH * 4.5, 436 - ROW_HEIGHT / 2)
+    t.type("X\n")
+    t.wait_text("aXb")
+    # The keyboard goes away, and the row with it.
+    t.viewport(724, 436)
+    t.settle(0.3)
+    t.line("clear; stty size")
+    t.wait_text("24 80")
+    equal(t.scene.layers[row].opacity, 0.0)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--image", required=True)

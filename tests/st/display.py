@@ -96,8 +96,8 @@ class Scene:
     # What the terminal has no reason to send: seeing one is a failure.
     UNEXPECTED = (
         "transform", "child_perspective", "backface_visible", "shadow", "child_light",
-        "corner_radius", "background_gradient", "blend_mode", "subtree_effect",
-        "background_image", "pointer_transparent", "clips_children",
+        "background_gradient", "blend_mode", "subtree_effect",
+        "background_image", "pointer_transparent",
     )
 
     def __init__(self, animations=False):
@@ -353,10 +353,14 @@ class Terminal:
         finally:
             self.socket.setblocking(False)
 
-    def viewport(self, width, height):
+    def viewport(self, width, height, soft_keyboard=0.0):
+        """The drawing area, with a soft keyboard of that height below it
+        if soft_keyboard is not 0."""
         message = self.pb.DisplayToApp()
         message.viewport.width = width
         message.viewport.height = height
+        message.viewport.soft_keyboard = soft_keyboard > 0
+        message.viewport.soft_keyboard_height = soft_keyboard
         self.send(message)
 
     def key(self, key, text="", code="", shift=False, control=False, alt=False, repeat=False):
@@ -398,6 +402,17 @@ class Terminal:
         event.shift = shift
         event.control = control
         self.send(message)
+
+    def tap(self, x, y):
+        """A finger pressed and lifted at (x, y), in logical pixels."""
+        for phase in ("DOWN", "UP"):
+            message = self.pb.DisplayToApp()
+            event = message.pointer
+            event.phase = getattr(self.pb.PointerEvent, "PHASE_" + phase)
+            event.pointer_id = 1
+            event.x, event.y = x, y
+            event.layer_id = self.scene.root or 1
+            self.send(message)
 
     def click(self, col, row, shift=False):
         """The primary button pressed and released over a cell."""
@@ -540,11 +555,16 @@ class Terminal:
         if not scene.root:
             return runs, cursor
         root = scene.layers[scene.root]
-        if len(root.children) != 2:
+        # The content and the cursor, and over them, in ghostty, the row
+        # of keys above a soft keyboard, which is not the screen.
+        if len(root.children) not in (2, 3):
             raise AssertionError(f"the root has {len(root.children)} children, not the content and the cursor")
-        content, cursor_id = root.children
+        content, cursor_id = root.children[:2]
+        overlay = root.children[2] if len(root.children) == 3 else None
         width, height = self.cell
         for layer_id, layer, x, y in scene.drawn():
+            if overlay is not None and self.within(layer_id, overlay):
+                continue
             if layer_id == cursor_id:
                 cursor = (round((x - BORDER) / width), math.floor((y - BORDER) / height))
                 continue
@@ -556,6 +576,14 @@ class Terminal:
                 raise AssertionError(f"layer {layer_id} is not on the grid: x {x}, width {layer.frame[2]}")
             runs.append(Run(row, int(col), round(layer.frame[2] / width), layer))
         return runs, cursor
+
+    def within(self, layer_id, ancestor):
+        """Whether layer_id is ancestor or one of its descendants."""
+        while layer_id is not None:
+            if layer_id == ancestor:
+                return True
+            layer_id = self.scene.layers[layer_id].parent
+        return False
 
     def runs(self):
         return self.parts()[0]

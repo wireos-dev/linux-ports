@@ -377,7 +377,9 @@ on an iPad expects them to.
 
 Tested by the four `test_..._row...` and
 `test_a_modifier_stays_on_until_it_is_tapped_again` tests in
-`files/wireos/test.c`, and by WireOS's
+`files/wireos/test.c`, by
+`test_a_soft_keyboard_brings_the_row_of_keys_whose_ctrl_locks` in
+`tests/ghostty/test_terminal.py`, and by WireOS's
 `scripts/test-onscreen-keyboard.py`, which taps the row in Chromium.
 
 | Alternative | Why not |
