@@ -20,7 +20,8 @@ The port has no patch: Ghostty's source is built as it is, at the tag
 
 Why it is made so, and what else was weighed, is in
 [decisions.md](decisions.md): the front end in C, the tag, the rows,
-the cell, the cursor, the themes, the keys, and the pointer.
+the cell, the cursor, the themes, the keys, the pointer, and the row
+of keys above a soft keyboard.
 
 | Part | What it does |
 |---|---|
@@ -30,7 +31,8 @@ the cell, the cursor, the themes, the keys, and the pointer.
 | `files/wireos/settings.c` | The font size and the theme, and the menu that sets the font size |
 | `files/wireos/theme.c` | Ghostty's theme files: listed, read, and parsed, all bounded |
 | `files/wireos/mouse.c` | The display's pointer and wheel: mouse reports by libghostty-vt's mouse encoder, the selection by its selection gesture, and scrolling through the scrollback |
-| `files/wireos/test.c` | The tests of the keys, the grid, the settings, the parser of theme files, and the pointer and the wheel, run by `make check` in the recipe, under AddressSanitizer and UBSan too |
+| `files/wireos/keybar.c` | The row of Esc, Ctrl, Alt, Tab, the arrows, and other keys that a soft keyboard lacks, shown above it while the display says one is up, with Ctrl, Alt, and Shift that lock until tapped again |
+| `files/wireos/test.c` | The tests of the keys, the grid, the settings, the parser of theme files, the pointer and the wheel, and the row of keys, run by `make check` in the recipe, under AddressSanitizer and UBSan too |
 | `files/wireos/Makefile` | Compiles the front end against libghostty-vt and [the ViewWire protocol in C](../../lib/viewwire-c/README.md), C99 with every warning an error |
 | `Containerfile` | The build image: the base, a C compiler, make, nanopb, Zig 0.17.1 and the Zig packages libghostty-vt needs, and Ghostty's themes, downloaded and verified by SHA-256. The runtime image: the base, `less`, `vim-tiny`, `procps`, `htop`, `fastfetch`, and `btop`, and bash as the shell of the user `app` |
 | `scripts/build.sh` | Compiles libghostty-vt with Zig, offline; builds the protocol library and runs its tests; compiles the front end, hardened as Debian compiles, and runs its tests; compiles both again with AddressSanitizer and UBSan for the image tests; installs `/usr/bin/ghostty-vw` and the themes; checks that `settings.json` is what `scripts/make-settings.sh` makes of the themes |
@@ -79,6 +81,9 @@ root        the viewport, in the background color; it has keyboard focus
     row     one for each row on screen, keyed by libghostty-vt's row ID
       item  a run of cells that look alike, or a line under, through, or over one
   cursor    blinks by an animation the display plays
+  keybar    the row of keys above a soft keyboard, hidden without one
+    strip   the keys, which a drag moves sideways
+      key   one for each key, its cap and its label
 ```
 
 - **A row is keyed by the identity libghostty-vt gives it**, which

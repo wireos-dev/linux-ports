@@ -50,6 +50,7 @@ static int ptyfd = -1;
 static pid_t shell = -1;
 static Grid grid;
 static float vw, vh;           /* the viewport */
+static int keyboard;           /* whether a soft keyboard is up below it */
 static viewwire_v1_Capabilities caps;
 static int hascaps;
 /* The system channel, if the app was given one, and the settings that
@@ -244,7 +245,9 @@ static void
 resize(void)
 {
 	struct winsize ws = { 0 };
-	Grid g = grid_for(vw, vh, settings.font_size, hascaps ? &caps : NULL);
+	/* The row of keys above a soft keyboard takes the bottom. */
+	float bar = keybar_place(vw, vh, keyboard);
+	Grid g = grid_for(vw, vh - bar, settings.font_size, hascaps ? &caps : NULL);
 	int fixed = hascaps && vw_has_feature(&caps, "fixed-pitch-text");
 	int boxes = fixed && vw_has_feature(&caps, "box-drawing");
 
@@ -359,13 +362,24 @@ system_receive(void)
 
 /* --- The display's events --- */
 
+/* Milliseconds on the monotonic clock, for the row of keys. */
+static double
+now_ms(void)
+{
+	struct timespec t;
+
+	clock_gettime(CLOCK_MONOTONIC, &t);
+	return t.tv_sec * 1E3 + t.tv_nsec / 1E6;
+}
+
 /* Returns whether the event may have changed what is to be drawn. */
 static int
 handle(const viewwire_v1_DisplayToApp *event)
 {
+	viewwire_v1_KeyEvent key;
 	uint8_t buf[256];
 	size_t n;
-	int what;
+	int what, mine;
 
 	switch (event->which_body) {
 	case viewwire_v1_DisplayToApp_viewport_tag:
@@ -373,6 +387,7 @@ handle(const viewwire_v1_DisplayToApp *event)
 			return 0;
 		vw = event->body.viewport.width;
 		vh = event->body.viewport.height;
+		keyboard = event->body.viewport.soft_keyboard;
 		resize();
 		return 1;
 	case viewwire_v1_DisplayToApp_capabilities_tag:
@@ -386,13 +401,19 @@ handle(const viewwire_v1_DisplayToApp *event)
 		 * the menu, with the modifier of the display's platform. */
 		if (!hassys && settings_shortcut(&settings, &event->body.key, &what))
 			return changed(what);
-		n = key_encode(term, &event->body.key, buf, sizeof(buf));
+		/* With the modifiers of the row of keys that are on. */
+		key = event->body.key;
+		keybar_apply(&key);
+		n = key_encode(term, &key, buf, sizeof(buf));
 		if (n) {
 			pty_send(buf, n);
 			mouse_typed(term);
 		}
 		return n > 0;
 	case viewwire_v1_DisplayToApp_pointer_tag:
+		mine = keybar_pointer(term, &event->body.pointer, now_ms());
+		if (mine != KEYBAR_NOT_MINE)
+			return mine;
 		return mouse_pointer(term, grid, &event->body.pointer);
 	case viewwire_v1_DisplayToApp_wheel_tag:
 		return mouse_wheel(term, grid, &event->body.wheel);
@@ -461,7 +482,7 @@ run(void)
 	viewwire_v1_DisplayToApp event;
 	struct pollfd fds[3];
 	struct timespec now, trigger = { 0, 0 };
-	int state, drawing = 0, timeout = -1, xev, input;
+	int state, drawing = 0, timeout = -1, xev, input, wait, repeat;
 
 	/* Waiting for the viewport, which the display sends first, and
 	 * the capabilities, which it sends right after. */
@@ -471,6 +492,7 @@ run(void)
 			    event.body.viewport.width >= 1 && event.body.viewport.height >= 1) {
 				vw = event.body.viewport.width;
 				vh = event.body.viewport.height;
+				keyboard = event.body.viewport.soft_keyboard;
 			} else if (event.which_body == viewwire_v1_DisplayToApp_capabilities_tag) {
 				caps = event.body.capabilities;
 				hascaps = 1;
@@ -491,7 +513,7 @@ run(void)
 
 	setup();
 	mouse_setup();
-	screen_setup(term);
+	screen_setup(term, keybar_setup());
 	resize();
 	spawn();
 	screen_draw(term, 1);
@@ -499,6 +521,7 @@ run(void)
 		settings_menu(&sys, &settings);
 
 	for (;;) {
+		keybar_draw();
 		vw_commit(&conn);
 		if (vw_flush(&conn) < 0)
 			finish();
@@ -516,7 +539,12 @@ run(void)
 		fds[2].fd = hassys ? sys.fd : -1;
 		fds[2].events = POLLIN | (hassys && ws_pending(&sys) ? POLLOUT : 0);
 		fds[2].revents = 0;
-		if (poll(fds, 3, timeout) < 0) {
+		/* A key of the row that is held repeats. */
+		wait = timeout;
+		repeat = keybar_timeout(now_ms());
+		if (repeat >= 0 && (wait < 0 || repeat < wait))
+			wait = repeat;
+		if (poll(fds, 3, wait) < 0) {
 			if (errno != EINTR)
 				die("poll failed: %s\n", strerror(errno));
 			reap();
@@ -534,6 +562,7 @@ run(void)
 			finish();
 		if (hassys && (fds[2].revents & (POLLIN | POLLHUP | POLLERR)))
 			xev |= system_receive();
+		xev |= keybar_tick(term, now_ms());
 
 		/* As st does: wait a little for more, so that what arrives
 		 * together is drawn once, but never longer than MAX_LATENCY. */

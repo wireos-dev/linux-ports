@@ -1011,10 +1011,10 @@ sendcursor(void)
 }
 
 void
-screen_setup(GhosttyTerminal terminal)
+screen_setup(GhosttyTerminal terminal, uint32_t overlay)
 {
 	viewwire_v1_SetLayer set = viewwire_v1_SetLayer_init_zero;
-	uint32_t children[2];
+	uint32_t children[3];
 
 	(void)terminal;
 	if (ghostty_render_state_new(NULL, &s.state) != GHOSTTY_SUCCESS ||
@@ -1044,13 +1044,14 @@ screen_setup(GhosttyTerminal terminal)
 	s.sentrootbg = s.rootbg = THEME_DEFAULT_BACKGROUND;
 	children[0] = s.contentid;
 	children[1] = s.cursorid;
+	children[2] = overlay;
 	set.id = s.rootid;
 	set.has_properties = true;
 	set.properties.has_background_color = true;
 	set.properties.background_color = color(s.rootbg);
 	set.has_children = true;
 	set.children.ids = children;
-	set.children.ids_count = 2;
+	set.children.ids_count = overlay ? 3 : 2;
 	vw_set_layer(&conn, &set);
 	/* The wheel and the secondary button are the terminal's: a
 	 * program may ask for them, and the wheel scrolls the scrollback. */

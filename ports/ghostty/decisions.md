@@ -342,3 +342,47 @@ menu keeps the font size alone.
 | A picture of each theme, made by the port | ViewWire's display cannot yet show a picture an app made; a drawing as data is small and checked |
 | Writing `settings.json` in the recipe, uncommitted | The image's export would take the declaration from the build, not the port; a committed file is reviewed, and the recipe checks it |
 | A row of the palette as colored circles | The owner chose text, as a terminal shows it |
+
+## 11. A row of terminal keys above a soft keyboard, drawn by the Terminal, with modifiers that lock
+
+**Decided:** 2026-12-31, by the owner: the row, and that its modifiers
+lock as Termius's do. Where it is drawn, its keys, and how a finger
+works it were proposed by the agent that wrote it, the same day.
+
+While a soft keyboard is up, which the display reports in the viewport
+([ViewWire's design decision 37](https://github.com/wireos-dev/viewwire/blob/main/docs/design-decisions.md#37-the-display-reports-when-a-soft-keyboard-is-shown-or-hidden-and-its-height)),
+the Terminal draws a row of keys, 44 points high, at the bottom of its
+screen, and the grid ends above it, so that the cursor's line stays in
+view. Its keys, in order: Esc, Ctrl, Alt, Tab, the four arrows, Shift,
+`|`, `~`, `/`, `-`, Home, End, PgUp, PgDn. Each is 48 points wide; the
+first eight fit an iPhone's 390 points, all of them an iPad's, and
+where the row is wider than the screen a finger drags it sideways. A
+key acts when the finger is lifted, unless it dragged; an arrow, PgUp,
+and PgDn held repeat, as the X server's autorepeat does.
+
+Ctrl, Alt, and Shift lock: a tap turns one on, its cap turns blue, and
+it applies to every key that follows, from the row or the soft
+keyboard, until it is tapped again. Ctrl, then c and d, sends `^C` and
+`^D`. The row going away with the keyboard turns them all off.
+
+A key of the row is a key event, as the display's are, encoded by
+libghostty-vt's key encoder, so that the arrows follow application
+cursor mode and the Kitty keyboard protocol with no sequence written in
+the port.
+
+**The owner's reason.** A soft keyboard has no Esc, Ctrl, Tab, or
+arrows, so the Terminal could not be used on an iPad without a
+keyboard. Termius's modifiers lock by default, and a user of a terminal
+on an iPad expects them to.
+
+Tested by the four `test_..._row...` and
+`test_a_modifier_stays_on_until_it_is_tapped_again` tests in
+`files/wireos/test.c`, and by WireOS's
+`scripts/test-onscreen-keyboard.py`, which taps the row in Chromium.
+
+| Alternative | Why not |
+|---|---|
+| The web display draws the row | The keys of one kind of app in every display, which cannot know the terminal's modes ([ViewWire's design decision 37](https://github.com/wireos-dev/viewwire/blob/main/docs/design-decisions.md#37-the-display-reports-when-a-soft-keyboard-is-shown-or-hidden-and-its-height)) |
+| A modifier for the next key only, locked by a double tap, as in Blink | The owner chose Termius's way: a user types several control keys in a row, such as `^X^S` |
+| The row always shown on a touch screen | With a physical keyboard it takes a line of the screen for keys the user has |
+| Pages of keys behind a key that turns them | One more tap for the keys of the second page; a drag reaches them as quickly and shows where they are |
