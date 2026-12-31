@@ -547,6 +547,23 @@ def test_a_program_that_asks_gets_mouse_reports(t):
         raise AssertionError("shift-drag was reported")
 
 
+def test_a_tap_that_moves_a_little_selects_nothing(t):
+    """A finger moves a few pixels during a tap: from the right of the
+    cell of the h to the left of the next, across the cells' border,
+    but less than SELECT_SLOP in files/wireos/mouse.c, it selects
+    nothing."""
+    t.wait_text(PROMPT)
+    t.line("echo hello world")
+    t.wait(lambda: prompt_is_last(t) and len(t.screen()) == 3, "the output")
+    t.settle()
+    row = t.row_of("hello world")
+    t.pointer("DOWN", 0, row, buttons=1, across=0.8)
+    t.pointer("MOVE", 1, row, buttons=1, across=0.2)
+    t.pointer("UP", 1, row, across=0.2)
+    t.settle(0.3)
+    equal([r.text for r in t.runs() if r.bg == FOREGROUND], [])
+
+
 def test_a_drag_selects_in_the_selection_colors(t):
     t.wait_text(PROMPT)
     t.line("echo hello world")

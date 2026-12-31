@@ -25,6 +25,15 @@
 /* Two presses this close in time, and in pixels, are a double click. */
 #define REPEAT_NS 500000000ull
 #define REPEAT_PX 6.0
+/* Logical pixels that a press must move before it drags a selection:
+ * a finger moves a few during a tap, and a tap that crossed into the
+ * next cell selected it. ViewWire's web display takes a press that
+ * moved no more than this as a tap (TAP_SLOP in its onscreen.rs), and
+ * the platforms' touch slops are near it: Android's ViewConfiguration,
+ * 8 dp, and UIKit's pan, which starts after about 10 points. A mouse
+ * gets it too, since the protocol does not say which pointer pressed;
+ * a selection of one cell is then a drag across more than one. */
+#define SELECT_SLOP 10.0
 
 static GhosttyMouseEncoder encoder;
 static GhosttyMouseEvent mouse;
@@ -34,6 +43,10 @@ static GhosttySelectionGestureEvent press, drag, release;
  * release; and the wheel's lines not yet scrolled, below one. */
 static int selecting;
 static double pending_x, pending_y;
+/* Where the selecting press went down, and whether it has moved past
+ * SELECT_SLOP since. */
+static double press_x, press_y;
+static int dragged;
 
 void
 mouse_setup(void)
@@ -238,6 +251,9 @@ selection_event(GhosttyTerminal t, Grid g, const viewwire_v1_PointerEvent *e)
 		ghostty_selection_gesture_event_set(press, GHOSTTY_SELECTION_GESTURE_EVENT_OPT_REPEAT_DISTANCE,
 		                                    &distance);
 		selecting = 1;
+		dragged = 0;
+		press_x = e->x;
+		press_y = e->y;
 		/* A double click selects a word, a triple a line; a single
 		 * press takes the selection away, until it drags. */
 		if (ghostty_selection_gesture_event(gesture, t, press, &sel) == GHOSTTY_SUCCESS) {
@@ -248,6 +264,9 @@ selection_event(GhosttyTerminal t, Grid g, const viewwire_v1_PointerEvent *e)
 	case viewwire_v1_PointerEvent_Phase_PHASE_MOVE:
 		if (!selecting)
 			return 0;
+		if (!dragged && hypot(e->x - press_x, e->y - press_y) <= SELECT_SLOP)
+			return 0;
+		dragged = 1;
 		memset(&geometry, 0, sizeof(geometry));
 		geometry.columns = (uint32_t)g.cols;
 		geometry.cell_width = whole(g.cw);
