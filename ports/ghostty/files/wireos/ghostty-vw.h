@@ -10,6 +10,8 @@
  *   theme.c    Ghostty's theme files
  *   mouse.c    the display's pointer and wheel: mouse reports, the
  *              selection, and scrolling through the scrollback
+ *   keybar.c   the row of Esc, Ctrl, the arrows, and other keys above
+ *              a soft keyboard
  *
  * libghostty-vt is the terminal: it parses what the shell writes and
  * keeps the screen, the scrollback, the styles, and the modes. It draws
@@ -58,8 +60,9 @@ typedef struct {
  */
 Grid grid_for(float width, float height, float size, const viewwire_v1_Capabilities *caps);
 
-/* Makes the layers that are there from the start, and asks for keys. */
-void screen_setup(GhosttyTerminal terminal);
+/* Makes the layers that are there from the start, and asks for keys;
+ * overlay, if not 0, is a layer drawn over the rows and the cursor. */
+void screen_setup(GhosttyTerminal terminal, uint32_t overlay);
 /* Sets the viewport and the grid; every row is drawn anew if it changed.
  * With box_drawing, the display draws box drawing and Braille to the
  * edges of a cell as tall as a row, and text is given that height. */
@@ -213,5 +216,44 @@ size_t key_encode(GhosttyTerminal terminal, const viewwire_v1_KeyEvent *event, u
 GhosttyKey key_of(const char *code, const char *key);
 /* The character a key enters without modifiers on a US layout, or 0. */
 uint32_t key_unshifted(GhosttyKey key);
+
+/* --- keybar.c --- */
+
+/* The height of the row of keys: Apple's Human Interface Guidelines
+ * ask for touch targets at least 44 points high. */
+#define KEYBAR_HEIGHT 44.0f
+
+/* The modifiers of the row. */
+enum { KEYBAR_CTRL, KEYBAR_ALT, KEYBAR_SHIFT, KEYBAR_MODS };
+/* What keybar_pointer returns for an event that is the terminal's. */
+#define KEYBAR_NOT_MINE (-1)
+
+/* Makes the row's layers, hidden; returns the layer to put over the
+ * screen. */
+uint32_t keybar_setup(void);
+/* Shows the row at the bottom of a viewport of width and height while
+ * shown says a soft keyboard is up, or hides it, which turns every
+ * modifier off. Returns the height it takes from the grid. */
+float keybar_place(float width, float height, int shown);
+/* Sends what changed in the row since the last call. */
+void keybar_draw(void);
+/* Takes a pointer event on the row, at now in milliseconds: returns
+ * KEYBAR_NOT_MINE for one that is the terminal's, else whether a key
+ * was sent to the shell. */
+int keybar_pointer(GhosttyTerminal terminal, const viewwire_v1_PointerEvent *e, double now);
+/* Milliseconds until a held key repeats, or -1 if none is held. */
+int keybar_timeout(double now);
+/* Repeats a held key that is due; returns whether it sent anything. */
+int keybar_tick(GhosttyTerminal terminal, double now);
+/* Applies the modifiers that are on to a key event of the display's. */
+void keybar_apply(viewwire_v1_KeyEvent *e);
+/* Encodes key index of the row, with the modifiers that are on, and
+ * its release: the number of bytes written, at most cap. */
+size_t keybar_press(GhosttyTerminal terminal, int index, uint8_t *buf, size_t cap);
+/* Taps a modifier, which turns it on or off; and whether it is on. */
+void keybar_tap_modifier(int mod);
+int keybar_modifier(int mod);
+/* The index of the row's key labeled label, or -1. */
+int keybar_find(const char *label);
 
 #endif

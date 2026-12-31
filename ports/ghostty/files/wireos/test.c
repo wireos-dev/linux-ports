@@ -1,7 +1,8 @@
 /*
  * The tests of what the front end works out without a display or a
  * shell: the keys' names and sequences, the grid, the settings, the
- * theme files, and the pointer and the wheel. Run by "make check"; the image tests of linux-ports test
+ * theme files, the pointer and the wheel, and the row of keys above a
+ * soft keyboard. Run by "make check"; the image tests of linux-ports test
  * the rest.
  */
 #include <stdarg.h>
@@ -875,6 +876,184 @@ test_the_primary_button_selects(void)
 	CHECK(!strcmp(sent(), ""));
 }
 
+/* --- The row of keys above a soft keyboard --- */
+
+/* A phone's viewport, upright, with a soft keyboard below it: the
+ * height is picked for the test, the width an iPhone 15's. */
+#define PHONE_W 390.0f
+#define PHONE_H 420.0f
+
+/* The bytes key label of the row sends, as a string. */
+static const char *
+bar_key(const char *label)
+{
+	static char out[64];
+	size_t n = keybar_press(term, keybar_find(label), (uint8_t *)out, sizeof(out) - 1);
+
+	out[n] = '\0';
+	return out;
+}
+
+/* The bytes a character typed on the soft keyboard sends, with the
+ * row's modifiers, as the display reports it: no code. */
+static const char *
+typed(const char *c)
+{
+	static char out[64];
+	viewwire_v1_KeyEvent e = viewwire_v1_KeyEvent_init_zero;
+	size_t n;
+
+	e.phase = viewwire_v1_KeyEvent_Phase_PHASE_DOWN;
+	strcpy(e.key, c);
+	strcpy(e.text, c);
+	keybar_apply(&e);
+	n = key_encode(term, &e, (uint8_t *)out, sizeof(out) - 1);
+	out[n] = '\0';
+	return out;
+}
+
+/* A finger on the row, at the middle of key index unscrolled. */
+static int
+finger(int phase, float x, double now)
+{
+	viewwire_v1_PointerEvent e = viewwire_v1_PointerEvent_init_zero;
+
+	e.phase = phase;
+	e.pointer_id = 7;
+	e.x = x;
+	e.y = PHONE_H - KEYBAR_HEIGHT / 2;
+	return keybar_pointer(term, &e, now);
+}
+
+static float
+key_x(const char *label)
+{
+	/* 48 points a key, from the left edge where the row is wider
+	 * than the phone, as keybar.c's KEY_WIDTH. */
+	return keybar_find(label) * 48.0f + 24.0f;
+}
+
+static void
+test_the_row_is_there_only_with_a_soft_keyboard(void)
+{
+	CHECK(keybar_place(PHONE_W, PHONE_H, 0) == 0);
+	CHECK(finger(viewwire_v1_PointerEvent_Phase_PHASE_DOWN, key_x("Esc"), 0) == KEYBAR_NOT_MINE);
+	CHECK(keybar_place(PHONE_W, PHONE_H, 1) == KEYBAR_HEIGHT);
+	/* The grid ends above it. */
+	CHECK(grid_for(PHONE_W, PHONE_H - KEYBAR_HEIGHT, 15, NULL).rows == 20);
+	/* A press above the row is the terminal's. */
+	{
+		viewwire_v1_PointerEvent e = viewwire_v1_PointerEvent_init_zero;
+		e.phase = viewwire_v1_PointerEvent_Phase_PHASE_DOWN;
+		e.x = 10;
+		e.y = PHONE_H - KEYBAR_HEIGHT - 1;
+		CHECK(keybar_pointer(term, &e, 0) == KEYBAR_NOT_MINE);
+	}
+}
+
+static void
+test_the_row_s_keys_are_encoded_by_the_terminal_s_modes(void)
+{
+	const char *normal = "\033[?1l", *app_cursor = "\033[?1h";
+
+	keybar_place(PHONE_W, PHONE_H, 1);
+	ghostty_terminal_vt_write(term, (const uint8_t *)normal, strlen(normal));
+	CHECK(!strcmp(bar_key("Esc"), "\033"));
+	CHECK(!strcmp(bar_key("Tab"), "\t"));
+	CHECK(!strcmp(bar_key("\xe2\x86\x91"), "\033[A"));
+	CHECK(!strcmp(bar_key("\xe2\x86\x90"), "\033[D"));
+	CHECK(!strcmp(bar_key("Home"), "\033[H"));
+	CHECK(!strcmp(bar_key("PgDn"), "\033[6~"));
+	CHECK(!strcmp(bar_key("|"), "|"));
+	CHECK(!strcmp(bar_key("~"), "~"));
+	CHECK(!strcmp(bar_key("Ctrl"), ""));
+	ghostty_terminal_vt_write(term, (const uint8_t *)app_cursor, strlen(app_cursor));
+	CHECK(!strcmp(bar_key("\xe2\x86\x91"), "\033OA"));
+	ghostty_terminal_vt_write(term, (const uint8_t *)normal, strlen(normal));
+}
+
+static void
+test_a_modifier_stays_on_until_it_is_tapped_again(void)
+{
+	keybar_place(PHONE_W, PHONE_H, 1);
+	CHECK(!keybar_modifier(KEYBAR_CTRL));
+	keybar_tap_modifier(KEYBAR_CTRL);
+	CHECK(keybar_modifier(KEYBAR_CTRL));
+	/* Every key that follows, until Ctrl is tapped again. */
+	CHECK(!strcmp(typed("c"), "\003"));
+	CHECK(!strcmp(typed("d"), "\004"));
+	CHECK(!strcmp(bar_key("\xe2\x86\x90"), "\033[1;5D"));
+	CHECK(keybar_modifier(KEYBAR_CTRL));
+	keybar_tap_modifier(KEYBAR_CTRL);
+	CHECK(!keybar_modifier(KEYBAR_CTRL));
+	CHECK(!strcmp(typed("c"), "c"));
+
+	keybar_tap_modifier(KEYBAR_ALT);
+	CHECK(!strcmp(typed("b"), "\033b"));
+	keybar_tap_modifier(KEYBAR_ALT);
+	keybar_tap_modifier(KEYBAR_SHIFT);
+	CHECK(!strcmp(typed("a"), "A"));
+	CHECK(!strcmp(bar_key("Tab"), "\033[Z"));
+	keybar_tap_modifier(KEYBAR_SHIFT);
+	CHECK(!strcmp(typed("a"), "a"));
+
+	/* The row going away with the keyboard turns them off. */
+	keybar_tap_modifier(KEYBAR_CTRL);
+	keybar_place(PHONE_W, PHONE_H + 300, 0);
+	CHECK(!keybar_modifier(KEYBAR_CTRL));
+	CHECK(!strcmp(typed("c"), "c"));
+}
+
+static void
+test_a_finger_taps_drags_and_holds_the_row(void)
+{
+	keybar_place(PHONE_W, PHONE_H, 1);
+	(void)sent();
+	/* A tap types when the finger is lifted. */
+	CHECK(finger(viewwire_v1_PointerEvent_Phase_PHASE_DOWN, key_x("Esc"), 0) == 0);
+	CHECK(!strcmp(sent(), ""));
+	CHECK(finger(viewwire_v1_PointerEvent_Phase_PHASE_UP, key_x("Esc"), 100) == 1);
+	CHECK(!strcmp(sent(), "\033"));
+	/* A tap on Ctrl turns it on, and another off. */
+	finger(viewwire_v1_PointerEvent_Phase_PHASE_DOWN, key_x("Ctrl"), 200);
+	finger(viewwire_v1_PointerEvent_Phase_PHASE_UP, key_x("Ctrl"), 250);
+	CHECK(keybar_modifier(KEYBAR_CTRL));
+	finger(viewwire_v1_PointerEvent_Phase_PHASE_DOWN, key_x("Ctrl"), 300);
+	finger(viewwire_v1_PointerEvent_Phase_PHASE_UP, key_x("Ctrl"), 350);
+	CHECK(!keybar_modifier(KEYBAR_CTRL));
+	/* A drag moves the row, which is wider than the phone, and types
+	 * nothing: then the key at the left edge is a later one, the left
+	 * arrow, the fifth, for a drag of 200 points. */
+	finger(viewwire_v1_PointerEvent_Phase_PHASE_DOWN, 300, 400);
+	finger(viewwire_v1_PointerEvent_Phase_PHASE_MOVE, 100, 420);
+	CHECK(finger(viewwire_v1_PointerEvent_Phase_PHASE_UP, 100, 440) == 0);
+	CHECK(!strcmp(sent(), ""));
+	finger(viewwire_v1_PointerEvent_Phase_PHASE_DOWN, 24, 500);
+	finger(viewwire_v1_PointerEvent_Phase_PHASE_UP, 24, 520);
+	CHECK(!strcmp(sent(), "\033[D"));
+	/* Dragged back; an arrow held repeats, after a delay, and types no
+	 * more when it is lifted. */
+	finger(viewwire_v1_PointerEvent_Phase_PHASE_DOWN, 24, 600);
+	finger(viewwire_v1_PointerEvent_Phase_PHASE_MOVE, 600, 620);
+	finger(viewwire_v1_PointerEvent_Phase_PHASE_UP, 600, 640);
+	finger(viewwire_v1_PointerEvent_Phase_PHASE_DOWN, key_x("\xe2\x86\x91"), 1000);
+	CHECK(keybar_timeout(1000) > 0);
+	CHECK(keybar_tick(term, 1100) == 0);
+	CHECK(keybar_tick(term, 1700) == 1);
+	CHECK(!strcmp(sent(), "\033[A"));
+	CHECK(keybar_tick(term, 1745) == 1);
+	CHECK(!strcmp(sent(), "\033[A"));
+	CHECK(finger(viewwire_v1_PointerEvent_Phase_PHASE_UP, key_x("\xe2\x86\x91"), 1750) == 0);
+	CHECK(!strcmp(sent(), ""));
+	CHECK(keybar_timeout(1800) == -1);
+	/* Esc does not repeat. */
+	finger(viewwire_v1_PointerEvent_Phase_PHASE_DOWN, key_x("Esc"), 2000);
+	CHECK(keybar_timeout(2000) == -1);
+	finger(viewwire_v1_PointerEvent_Phase_PHASE_CANCEL, key_x("Esc"), 2100);
+	CHECK(!strcmp(sent(), ""));
+	keybar_place(PHONE_W, PHONE_H, 0);
+}
+
 int
 main(void)
 {
@@ -900,6 +1079,10 @@ main(void)
 	test_the_wheel_is_the_cursor_keys_in_the_alternate_screen();
 	test_a_program_that_asks_gets_mouse_reports();
 	test_the_primary_button_selects();
+	test_the_row_is_there_only_with_a_soft_keyboard();
+	test_the_row_s_keys_are_encoded_by_the_terminal_s_modes();
+	test_a_modifier_stays_on_until_it_is_tapped_again();
+	test_a_finger_taps_drags_and_holds_the_row();
 	ghostty_terminal_free(term);
 	if (failures) {
 		fprintf(stderr, "%d check(s) failed\n", failures);
