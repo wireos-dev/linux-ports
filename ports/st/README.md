@@ -238,9 +238,13 @@ and a shell makes it a matter of typing.
 7. **The name of the machine** was visible, as `hostname` and in the
    prompt, until the contract set one with `--hostname`, which the
    launcher service passes for every app.
-8. **No seccomp filter.** Every system call of the kernel can be made:
-   the attack surface on the kernel is all of it, less what the
-   missing capabilities and user namespaces refuse. `/proc/keys`
+8. **No seccomp filter**, when this was tried. Every system call of
+   the kernel could be made: the attack surface on the kernel was all
+   of it, less what the missing capabilities and user namespaces
+   refuse. The launcher service now installs a denylist after
+   Docker's default profile on every port
+   ([WireOS's design decision 40](https://github.com/wireos-dev/wireos/blob/main/docs/design-decisions.md#40-the-terminal-runs-under-a-seccomp-denylist-after-dockers-default-profile)),
+   which leaves every call that ordinary programs make. `/proc/keys`
    lists the session keyring of the user namespace.
 9. **Standard output and standard error are the launcher
    service's.** The sandbox passes them on, as the launcher service

@@ -279,7 +279,7 @@ This is what the launcher service has to do to start the app of
 `out/images/linux-ports/NAME`. `tests/run-image.sh` does exactly this, and the
 image tests start `st` with it. The arguments are those of
 `crates/wireos-launcher/src/sandbox.rs` for an app that is a program
-on the machine, with six changes.
+on the machine, with seven changes.
 
 ```sh
 bwrap \
@@ -291,6 +291,7 @@ bwrap \
     --die-with-parent \
     --new-session \
     --clearenv \
+    --seccomp FD \
     --ro-bind DIR/rootfs / \
     --proc /proc --dev /dev \
     --remount-ro /dev \
@@ -357,6 +358,14 @@ what that lets a shell do is in
    so that it is on the tmpfs, and the app can read the file and
    neither change nor replace it. An app without settings has none.
    `tests/run-image.sh` gives none.
+7. `--seccomp FD` is new: bubblewrap installs the seccomp filter that
+   it reads from descriptor `FD` just before `PROGRAM` starts, and
+   every process the app starts inherits it. It is the launcher
+   service's filter of the ports, a denylist after Docker's default
+   profile, compiled by the service and open as descriptor 9
+   ([WireOS's design decision 40](https://github.com/wireos-dev/wireos/blob/main/docs/design-decisions.md#40-the-terminal-runs-under-a-seccomp-denylist-after-dockers-default-profile)).
+   `tests/run-image.sh` passes none, since the filter is built in
+   WireOS; WireOS's tests try it inside the Terminal's image.
 
 `--remount-ro /` is no longer needed, since `/` is a read-only bind
 mount and not bubblewrap's tmpfs; it does no harm. `/proc` and `/dev`
